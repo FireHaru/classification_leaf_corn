@@ -1,0 +1,4 @@
+# Install torch and torchvision as a matched pair for your machine (see README).
+# Avoid generic PyPI torch installs on CUDA machines; they can replace CUDA builds.
+numpy>=1.24
+Pillow>=10.0

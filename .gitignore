@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.pt
+*.pth
+*.ckpt
+artifacts/
+*.log
+Ban_Giao_Du_Lieu_Cuong_2026_11_21/
+dang_classification/model_package/
+corn_leaf_classifier_efficientnet_b0.zip
+.ipynb_checkpoints/
+docs/
+Checklist_cong_viec_do_an_AI_la_ngo.xlsx
+Ke_hoach_phan_cong_do_an_AI_la_ngo.docx
