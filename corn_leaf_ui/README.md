@@ -1,102 +1,89 @@
-# Giao diện Streamlit cho đồ án bệnh lá ngô
+# Giao diện phân tích bệnh trên lá ngô
 
-Bản giao diện Python dựa trên bố cục Lovable Corn Leaf Lens: nền sáng, tông xanh, một trang với ảnh đầu vào bên trái và kết quả bên phải. Đây là mốc **giao diện chạy với dữ liệu mô phỏng**, chưa tích hợp checkpoint hay mô hình thật.
+Ứng dụng Streamlit cho đồ án phân loại và phân đoạn bệnh trên lá ngô. Giao diện cho phép tải ảnh, xem nhãn phân loại, lớp phủ phân đoạn (overlay) và tỷ lệ vùng bệnh trên lá.
 
-## Chạy trên Windows
+**Trạng thái hiện tại:** bản demo giao diện, chưa kết nối mô hình. Chỉ ảnh mẫu có kết quả mô phỏng; ảnh tải lên được xem trước và hiển thị thông báo chưa kết nối mô hình khi nhấn **Phân tích**.
 
-Cần Python 3.11 trở lên; môi trường đã kiểm thử là Python 3.12. Không cần PyTorch, CUDA, dataset hoặc checkpoint để chạy mốc giao diện này.
+## Chức năng
 
-1. Giải nén gói tải về. Có thể đặt thư mục `corn_leaf_ui` vào thư mục gốc repo `classification_leaf_corn`, cạnh `dang_classification`.
-2. Trong VS Code, mở Terminal ở thư mục `corn_leaf_ui` rồi chạy:
+- Tải, xem trước, thay đổi và xóa một ảnh JPG/JPEG/PNG.
+- Minh họa bốn lớp: Healthy, Common Rust, Gray Leaf Spot và Blight.
+- Hiển thị nhãn, độ tin cậy (confidence), ảnh gốc, overlay và tỷ lệ vùng bệnh từ mask.
+- Xóa kết quả cũ khi đổi ảnh; thông báo khi ảnh không hợp lệ hoặc quá giới hạn.
+
+Ảnh mẫu được tạo bằng hình học, kèm nhãn và confidence cố định để minh họa giao diện. Đây không phải kết quả đánh giá mô hình. Giới hạn ảnh hiện tại: 10 MB/tệp và 16 triệu pixel.
+
+## Yêu cầu
+
+- Python 3.11 trở lên.
+- Các thư viện trong [requirements.txt](requirements.txt).
+- Bản demo giao diện không yêu cầu GPU, CUDA, dataset hay checkpoint.
+
+## Cài đặt và chạy
+
+Mở terminal tại thư mục `corn_leaf_ui`. Nếu đang ở thư mục gốc repository, chạy `cd corn_leaf_ui` trước.
+
+### Windows (PowerShell)
 
 ```powershell
-py -3.12 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe -m streamlit run app.py
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Nếu máy không có Python 3.12, dùng Python 3.11+ đã cài, ví dụ `python -m venv .venv`. Không cần kích hoạt venv nên không phải thay đổi execution policy của PowerShell.
+Nếu máy sử dụng Python Launcher, có thể thay `python` ở lệnh đầu bằng `py -3`; interpreter được chọn cần đáp ứng phiên bản Python ở trên.
 
-Mở URL local mà Streamlit in ra (thường là `http://localhost:8501`). Dừng app bằng Ctrl+C. Chạy từ thư mục `corn_leaf_ui` để Streamlit đọc đúng cấu hình giao diện trong `.streamlit/config.toml`.
+### macOS / Linux
 
-Lần chạy sau chỉ cần:
-
-```powershell
-.venv\Scripts\python.exe -m streamlit run app.py
+```bash
+python3 -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+./.venv/bin/python -m streamlit run app.py
 ```
 
-Trên Linux/macOS, thay đường dẫn interpreter bằng `.venv/bin/python`.
+Mở địa chỉ Streamlit hiển thị trong terminal, thường là `http://localhost:8501`. Dừng ứng dụng bằng `Ctrl+C`. Những lần chạy sau, chỉ cần lệnh cuối tương ứng với hệ điều hành.
 
-## Chức năng ở mốc này
+Các lệnh dùng trực tiếp Python trong môi trường ảo, không cần kích hoạt môi trường. Chạy từ thư mục `corn_leaf_ui` để Streamlit đọc cấu hình trong `.streamlit/config.toml`.
 
-- Một ảnh JPG/JPEG/PNG; kéo thả hoặc chọn tệp, xem trước, đổi và xóa ảnh.
-- Đổi ảnh bằng chính ô upload. Chọn ảnh mới luôn xóa kết quả cũ; file hỏng cũng xóa ảnh/kết quả trước đó.
-- Nút Phân tích bị khóa khi chưa có ảnh hoặc đang xử lý.
-- Trạng thái trống, sẵn sàng, đang xử lý, thành công, lỗi và chưa kết nối mô hình.
-- Bốn ví dụ cố định tương ứng Healthy, Common Rust, Gray Leaf Spot, Blight.
-- Kết quả mẫu có nhãn mô phỏng, lớp dự đoán, confidence, ảnh gốc và overlay, chú giải 3 lớp, tỷ lệ vùng bệnh.
-- Tỷ lệ = pixel nhãn 2 / (pixel nhãn 1 + pixel nhãn 2). Nếu không có pixel lá, hiển thị không tính được thay vì 0%.
-- Tác nhân mặc định `Unknown / chưa xác minh`; không tự gán tác nhân theo nhãn dự đoán.
+## Sử dụng
 
-**Ảnh mẫu là hình minh họa tổng hợp bằng hình học.** Confidence và nhãn là số liệu cố định để thử UI; hình dạng vùng bệnh không phải nhãn chuyên gia, không phải dữ liệu huấn luyện và không chứng minh chất lượng mô hình. Tỷ lệ được tính thật từ mask minh họa để nhất quán với overlay.
+- **Xem demo kết quả:** chọn một lớp → **Nạp ảnh mẫu** → **Phân tích**.
+- **Xem ảnh của người dùng:** tải ảnh lên bằng ô chọn tệp hoặc kéo thả. Chức năng dự đoán cho ảnh tải lên sẽ có sau khi tích hợp mô hình.
 
-Với ảnh người dùng tự upload, app chỉ xem trước và báo chưa kết nối pipeline khi nhấn Phân tích. App không gán kết quả mẫu cho ảnh này.
+Tỷ lệ vùng bệnh được tính bằng số pixel vùng bệnh chia tổng số pixel lá khỏe và vùng bệnh, không tính nền. Nếu mask không có pixel lá, ứng dụng báo không thể tính tỷ lệ.
 
-Giới hạn **tạm thời do bản triển khai chọn**, không phải yêu cầu đã chốt của nhóm: 10 MB/tệp, 16 triệu pixel. Có kiểm tra nội dung ảnh, chuyển RGB và xử lý hướng xoay EXIF. Không áp dụng ngưỡng confidence tự đặt hay tuyên bố tự phát hiện ảnh ngoài miền.
+## Cấu trúc mã nguồn
 
-## Kiểm tra nhanh trên máy
-
-| Thao tác | Kết quả cần thấy |
+| Tệp | Vai trò |
 | --- | --- |
-| Mở app lần đầu | Chưa có kết quả; Phân tích bị khóa |
-| Nạp ảnh mẫu → Phân tích | Nhãn MÔ PHỎNG, confidence, ảnh gốc–overlay, tỷ lệ |
-| Chọn Healthy rồi Nạp ảnh mẫu → Phân tích | Không có vùng bệnh; tỷ lệ 0.0% |
-| Thử lần lượt bốn lớp mẫu | Nhãn đúng ví dụ đã nạp; không lẫn kết quả cũ |
-| Upload ảnh JPG/PNG thật | Preview đúng hướng; kết quả cũ biến mất |
-| Phân tích ảnh upload | Thông báo chưa kết nối mô hình; không có dự đoán giả |
-| Upload file JPEG hỏng | Lỗi dễ hiểu; không còn ảnh/kết quả cũ |
-| Xóa ảnh | Preview và kết quả biến mất; Phân tích bị khóa |
-| Thu hẹp cửa sổ | Các cột tự xuống hàng; kiểm tra không cắt chữ/nút |
+| `app.py` | Bố cục, trạng thái phiên và hiển thị kết quả |
+| `inference.py` | Dữ liệu đầu vào/đầu ra, kết quả mô phỏng và điểm nối mô hình |
+| `images.py` | Đọc, kiểm tra ảnh, tạo overlay và tính tỷ lệ vùng bệnh |
+| `style.css` | Định dạng giao diện |
+| `.streamlit/config.toml` | Theme và cấu hình Streamlit |
+| `requirements.txt` | Thư viện cần cài |
+| `tests/test_ui.py` | Kiểm thử xử lý ảnh và luồng giao diện |
 
-Trình duyệt của môi trường tạo gói không truy cập được máy chạy Streamlit, nên kiểm tra hình thức trên desktop/điện thoại chưa được xác nhận. Các luồng ứng dụng đã được kiểm tra bằng Streamlit AppTest, xem `TEST_REPORT.md`.
+## Tích hợp mô hình
 
-## Vai trò từng file
+Điểm tích hợp là hàm `analyze` trong `inference.py`. Đầu vào chứa ảnh PIL RGB đã chỉnh hướng EXIF; đầu ra là `AnalysisResult` với nhãn bệnh, confidence, mask phân đoạn và thông tin tác nhân nếu có nguồn xác minh.
 
-| File | Vai trò |
-| --- | --- |
-| `app.py` | Bố cục, trạng thái phiên, thao tác upload và hiển thị kết quả |
-| `inference.py` | Kiểu dữ liệu và điểm gọi `analyze`; chỉ trả kết quả mẫu đã gắn nhãn |
-| `images.py` | Kiểm tra ảnh, kiểm tra mask, tạo overlay, tính tỷ lệ pixel |
-| `style.css` | Màu, chữ và khoảng cách dựa trên bố cục Lovable |
-| `.streamlit/config.toml` | Theme sáng và giới hạn upload của bản mẫu |
-| `tests/test_ui.py` | Kiểm thử hợp đồng ảnh/mask và luồng Streamlit |
+Mask là mảng hai chiều có cùng kích thước với ảnh đầu vào, dùng nhãn `0 = nền`, `1 = lá khỏe`, `2 = vùng bệnh`. Nếu mô hình resize/crop/padding ảnh, cần đưa mask về đúng hệ tọa độ ảnh gốc trước khi trả kết quả. Có thể dùng `segmentation_mask=None` khi chưa có phân đoạn. Kết quả từ mô hình thật phải đặt `simulated=False`.
 
-Data flow: upload → đọc/kiểm tra ảnh → giữ ảnh trong session → bấm Phân tích → gọi `analyze` → render kết quả. Chọn ảnh mới/xóa ảnh sẽ xóa kết quả trước. Không lưu ảnh upload ra đĩa hay gửi tới một dịch vụ bên ngoài.
+## Kiểm thử
 
-## Điểm nối mô hình sau này
+Sau khi cài các thư viện, chạy từ thư mục `corn_leaf_ui`:
 
-Chỉ thay phần adapter trong `inference.py`; giữ logic mô hình ngoài `app.py`. `AnalysisResult` dùng `disease_label`, `confidence`, `segmentation_mask`, `pathogen` tương ứng với tên trường của `integrated_predict` đã đọc trong repo. Cờ `simulated` là trường bổ sung của UI để phân biệt kết quả thật/mẫu.
-
-Khi tích hợp, truyền **ảnh RGB gốc đã chỉnh hướng EXIF** vào pipeline. Mask phải là mảng 2D nhãn 0/1/2 và có cùng kích thước `(height, width)` với ảnh được hiển thị. Pipeline/adapter cần hoàn nguyên resize/crop/padding trước khi trả mask; UI sẽ báo lỗi nếu kích thước không khớp. Nếu classification đã sẵn sàng còn segmentation chưa có, cho `segmentation_mask=None`; UI sẽ hiển thị chưa có kết quả phân đoạn. Kết quả thật phải dùng `simulated=False`.
-
-Chưa thực hiện trong gói này: import hoặc sửa module Đăng, nạp checkpoint, chạy dự đoán thật, tạo Python API, triển khai cloud, đẩy GitHub hay cập nhật checklist nhóm thành hoàn thành.
-
-## Chạy kiểm thử
-
-Trong thư mục `corn_leaf_ui` và môi trường đã cài requirements:
+**Windows:**
 
 ```powershell
-.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Không cần cài pytest. Bài kiểm thử lỗi pipeline cố ý tạo exception rồi xác nhận UI báo lỗi và thử lại được; traceback có thể xuất hiện trong log của ca kiểm thử này mà không có nghĩa suite thất bại. Xem dòng tổng kết `OK` ở cuối.
+**macOS / Linux:**
 
-## Nguồn thiết kế và phạm vi
+```bash
+./.venv/bin/python -m unittest discover -s tests -v
+```
 
-- Lovable project: https://lovable.dev/projects/59142d6b-8289-4118-a1eb-767db11e472f
-- Repo nhóm: https://github.com/FireHaru/classification_leaf_corn
-- Đối chiếu README và mã nguồn repo tại main `73111285e6df3e308453e6be19117af159567835`.
-- Bản phân công: Ánh phụ trách giao diện Streamlit; module inference do nhóm bàn giao. Phần tác nhân vẫn cần mapping đã kiểm chứng.
-- API Streamlit tham khảo từ tài liệu chính thức: https://docs.streamlit.io/develop/api-reference/widgets/st.file_uploader và https://docs.streamlit.io/develop/api-reference/app-testing/st.testing.v1.apptest
-
-Bố cục được triển khai bằng widget Streamlit, không nhúng lại toàn bộ ứng dụng React. Phần tiếng Việt là nội dung chính của app; nút/chú thích mặc định của widget upload có thể theo ngôn ngữ của Streamlit.
+Phạm vi và kết quả kiểm tra đã ghi nhận nằm trong [TEST_REPORT.md](TEST_REPORT.md).
