@@ -1,0 +1,10 @@
+# Lưu ý: Cài riêng torch==2.5.1 và torchvision==0.20.1 (CUDA 12.1)
+# theo hướng dẫn ở README.md gốc trước khi chạy file này để tránh ghi đè bản CPU.
+
+numpy>=1.26.0
+Pillow>=10.0.0
+opencv-python>=4.9.0
+scipy>=1.11.0
+pandas>=2.1.0
+matplotlib>=3.8.0
+tqdm>=4.66.0
