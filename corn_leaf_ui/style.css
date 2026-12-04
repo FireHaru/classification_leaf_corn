@@ -1,0 +1,26 @@
+:root { color-scheme: light; }
+.stApp { background: #f7f7f2; color: #182d23; }
+[data-testid="stHeader"] { background: transparent; }
+.block-container { max-width: 1240px; padding-top: 2.5rem; padding-bottom: 2rem; }
+h1,h2,h3 { color: #172d22; }
+h1 { font-family: Georgia, 'Times New Roman', serif !important; font-weight: 600 !important; font-size: clamp(2rem,3.3vw,3.1rem) !important; line-height: 1.18 !important; letter-spacing: -.035em !important; max-width: 1050px; }
+h2, h3 {
+  font-family: "Segoe UI", Arial, sans-serif !important;
+  letter-spacing: normal !important;
+}
+.brand,.eyebrow { font-family: ui-monospace, monospace; font-size: .70rem; letter-spacing: .12em; color: #617166; margin: 0 0 .5rem; }
+.brand { margin-bottom: .8rem; }
+.intro { color: #5d6b60; line-height: 1.7; font-size: 1.06rem; max-width: 860px; margin: .8rem 0 .6rem; }
+.st-key-input_card,.st-key-results_card { background: #fffefa; border-radius: 14px; padding: 1.25rem; box-shadow: 0 2px 4px #193d2110; }
+[data-testid="stFileUploaderDropzone"] { background: #f5f5ee; border: 1px dashed #bbc6b5; border-radius: 10px; }
+[data-testid="stMetricValue"] { color: #18563a; font-size: clamp(1.15rem,2vw,1.8rem); overflow-wrap: anywhere; }
+.empty-stage { min-height: 390px; background: #f8f8f3; border: 1px dashed #d7dcd1; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1.5rem; }
+.empty-stage h3 { font-size: 1.3rem; margin: .6rem 0; }
+.empty-stage p { color: #6b766c; font-size: .9rem; }
+.leaf-symbol { color: #8b9c8e; font-size: 3rem; line-height: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: .6rem 1rem; margin: .25rem 0 .75rem; font-size: .8rem; color: #526659; }
+.legend span { display: inline-flex; align-items: center; gap: .4rem; }
+.legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; border: 1px solid #bbc6b5; }
+.legend .bg { background: #f4f4ee; } .legend .healthy { background: #459164; } .legend .disease { background: #c5583b; }
+.footer { text-align: center; color: #738074; font-size: .75rem; line-height: 1.8; }
+@media (max-width: 700px) { .block-container { padding: 1.5rem 1rem; } .empty-stage { min-height: 240px; } .st-key-input_card,.st-key-results_card { padding: .8rem; } }
