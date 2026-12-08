@@ -46,9 +46,9 @@ def decode_upload(data: bytes, name: str) -> Image.Image:
 def validate_mask(mask: np.ndarray, image: Image.Image) -> np.ndarray:
     mask = np.asarray(mask)
     if mask.ndim != 2 or mask.shape != (image.height, image.width):
-        raise ValueError("Mask chưa cùng kích thước với ảnh gốc; không thể hiển thị overlay chính xác.")
+        raise ValueError("Mặt nạ chưa cùng kích thước với ảnh gốc; không thể tô vùng bệnh chính xác.")
     if not np.isin(mask, [0, 1, 2]).all():
-        raise ValueError("Mask chỉ được chứa nhãn 0, 1 và 2.")
+        raise ValueError("Mặt nạ chỉ được chứa nhãn 0, 1 và 2.")
     return mask.astype(np.uint8, copy=False)
 
 

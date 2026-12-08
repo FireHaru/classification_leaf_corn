@@ -12,7 +12,7 @@ from streamlit.testing.v1 import AppTest
 UI_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(UI_DIR))
 from images import decode_upload, diseased_ratio, make_overlay, validate_mask
-from inference import CLASS_NAMES, AnalysisResult, InferenceNotConnectedError, analyze, make_sample
+from inference import CLASS_NAMES, DISPLAY_NAMES, AnalysisResult, InferenceNotConnectedError, analyze, make_sample
 
 
 def png_bytes():
@@ -82,26 +82,37 @@ class ImageContractTests(unittest.TestCase):
 
 class AppFlowTests(unittest.TestCase):
     def app(self):
-        at = AppTest.from_file(str(UI_DIR / "app.py"), default_timeout=10).run()
+        at = AppTest.from_file(str(UI_DIR / "analysis_ui.py"), default_timeout=10).run()
         self.assertEqual(len(at.exception), 0)
         return at
 
+    def load_fixture(self, at, label="Common_Rust"):
+        # Inject an internal fixture; the product has no sample-image controls.
+        at.session_state["source"] = make_sample(label)
+        at.session_state["result"] = None
+        at.session_state["issue"] = ""
+        at.session_state["status"] = "ready"
+        at.session_state["upload_epoch"] += 1
+        at.run()
+
     def sample_result(self, at, label="Common_Rust"):
-        at.selectbox(key="sample_choice").select(label).run()
-        at.button(key="sample").click().run()
+        self.load_fixture(at, label)
         at.button(key="analyze").click().run()
         self.assertEqual(len(at.exception), 0)
         self.assertEqual(at.session_state["status"], "success")
 
     def test_initial_state_and_full_sample_flow_for_four_classes(self):
         at = self.app()
-        self.assertTrue(at.button(key="analyze").disabled)
+        self.assertFalse(any(button.key == "analyze" for button in at.button))
         self.assertEqual(at.session_state["status"], "empty")
         for label in CLASS_NAMES:
             self.sample_result(at, label)
-            self.assertIn("MÔ PHỎNG", at.warning[0].value)
-            self.assertEqual(at.metric[0].value, label.replace("_", " "))
-            self.assertEqual(at.metric[2].value == "0.0%", label == "Healthy")
+            self.assertEqual(len(at.warning), 0)
+            self.assertTrue(at.session_state["result"].simulated)
+            self.assertEqual(at.metric[0].value, DISPLAY_NAMES[label])
+            self.assertEqual(len(at.metric), 2)
+            self.assertFalse(any(button.key == "analyze" for button in at.button))
+            self.assertEqual(at.metric[1].value == "0,0%", label == "Healthy")
 
     def test_removing_and_replacing_image_clears_old_results(self):
         at = self.app()
@@ -109,7 +120,7 @@ class AppFlowTests(unittest.TestCase):
         at.button(key="remove").click().run()
         self.assertIsNone(at.session_state["source"])
         self.assertIsNone(at.session_state["result"])
-        self.assertTrue(at.button(key="analyze").disabled)
+        self.assertFalse(any(button.key == "analyze" for button in at.button))
         self.sample_result(at)
         at.file_uploader[0].upload("own.png", png_bytes(), "image/png").run()
         self.assertIsNone(at.session_state["result"])
@@ -126,15 +137,15 @@ class AppFlowTests(unittest.TestCase):
         self.assertIsNone(at.session_state["source"])
         self.assertIsNone(at.session_state["result"])
         self.assertEqual(at.session_state["status"], "error")
-        self.assertTrue(at.button(key="analyze").disabled)
+        self.assertFalse(any(button.key == "analyze" for button in at.button))
         self.assertIn("Không đọc được", at.error[0].value)
-        at.button(key="sample").click().run()
+        self.load_fixture(at)
         self.assertEqual(at.session_state["status"], "ready")
         self.assertEqual(len(at.error), 0)
 
     def test_loading_disables_controls_then_calls_adapter(self):
         at = self.app()
-        at.button(key="sample").click().run()
+        self.load_fixture(at)
         observed = []
         rendered_buttons = {}
         import streamlit as st
@@ -147,17 +158,17 @@ class AppFlowTests(unittest.TestCase):
 
         def check_loading(source):
             observed.append((at.session_state["status"], rendered_buttons["analyze"],
-                             rendered_buttons["sample"], rendered_buttons["remove"]))
+                             rendered_buttons["remove"]))
             return actual(source)
 
         with patch("inference.analyze", side_effect=check_loading), patch("streamlit.button", side_effect=record_button):
             at.button(key="analyze").click().run()
-        self.assertEqual(observed, [("loading", True, True, True)])
+        self.assertEqual(observed, [("loading", True, True)])
         self.assertEqual(at.session_state["status"], "success")
 
     def test_pipeline_failure_is_visible_and_retry_recovers(self):
         at = self.app()
-        at.button(key="sample").click().run()
+        self.load_fixture(at)
         with patch("inference.analyze", side_effect=RuntimeError("simulated pipeline failure")):
             at.button(key="analyze").click().run()
         self.assertEqual(at.session_state["status"], "error")
@@ -169,7 +180,7 @@ class AppFlowTests(unittest.TestCase):
 
     def test_wrong_mask_frame_cannot_render_as_success(self):
         at = self.app()
-        at.button(key="sample").click().run()
+        self.load_fixture(at)
         result = AnalysisResult("Common_Rust", .9, np.zeros((10, 10), dtype=np.uint8), True)
         with patch("inference.analyze", return_value=result):
             at.button(key="analyze").click().run()

@@ -1,0 +1,36 @@
+<script>
+(() => {
+  // Never evaluate file names, model output or other user-supplied content.
+  const key = "__cornLeafUploaderA11yV1";
+  if (window[key]) { window[key].apply(); return; }
+  const update = () => {
+    document.querySelectorAll('[data-testid="stFileUploaderDropzone"]').forEach(zone => {
+      // Streamlit 1.68 uses role=presentation with global ARIA attributes.
+      if (zone.getAttribute("role") !== "group") zone.setAttribute("role", "group");
+      if (!zone.getAttribute("aria-label")) zone.setAttribute("aria-label", "Chọn ảnh lá ngô");
+      const input = zone.querySelector('input[type="file"]');
+      if (input && input.getAttribute("aria-label") !== "Chọn ảnh lá ngô") input.setAttribute("aria-label", "Chọn ảnh lá ngô");
+      zone.querySelectorAll("button").forEach(button => {
+        const original = button.getAttribute("aria-label") || button.textContent || "";
+        const label = /cancel|hủy|huỷ/i.test(original) ? "Hủy tải ảnh"
+          : button.closest('[data-testid="stFileChipDeleteBtn"]') || /delete|remove|xóa/i.test(original)
+            ? "Xóa ảnh" : "Chọn ảnh";
+        // A real accessible name is needed: CSS-generated text is insufficient.
+        if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
+        if (button.dataset.leafUploadLabel !== label) button.dataset.leafUploadLabel = label;
+      });
+    });
+  };
+  let queued = false;
+  const observer = new MutationObserver(records => {
+    if (!records.some(record => record.addedNodes.length || record.removedNodes.length)) return;
+    if (!queued) {
+      queued = true;
+      queueMicrotask(() => { queued = false; update(); });
+    }
+  });
+  observer.observe(document.getElementById("root") || document.body, {childList:true, subtree:true});
+  window[key] = {apply:update, observer};
+  update();
+})();
+</script>

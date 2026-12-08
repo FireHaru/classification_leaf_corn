@@ -1,89 +1,45 @@
-# Giao diện phân tích bệnh trên lá ngô
+# Lá ngô — Giao diện phân tích ảnh
 
-Ứng dụng Streamlit cho đồ án phân loại và phân đoạn bệnh trên lá ngô. Giao diện cho phép tải ảnh, xem nhãn phân loại, lớp phủ phân đoạn (overlay) và tỷ lệ vùng bệnh trên lá.
-
-**Trạng thái hiện tại:** bản demo giao diện, chưa kết nối mô hình. Chỉ ảnh mẫu có kết quả mô phỏng; ảnh tải lên được xem trước và hiển thị thông báo chưa kết nối mô hình khi nhấn **Phân tích**.
-
-## Chức năng
-
-- Tải, xem trước, thay đổi và xóa một ảnh JPG/JPEG/PNG.
-- Minh họa bốn lớp: Healthy, Common Rust, Gray Leaf Spot và Blight.
-- Hiển thị nhãn, độ tin cậy (confidence), ảnh gốc, overlay và tỷ lệ vùng bệnh từ mask.
-- Xóa kết quả cũ khi đổi ảnh; thông báo khi ảnh không hợp lệ hoặc quá giới hạn.
-
-Ảnh mẫu được tạo bằng hình học, kèm nhãn và confidence cố định để minh họa giao diện. Đây không phải kết quả đánh giá mô hình. Giới hạn ảnh hiện tại: 10 MB/tệp và 16 triệu pixel.
-
-## Yêu cầu
-
-- Python 3.11 trở lên.
-- Các thư viện trong [requirements.txt](requirements.txt).
-- Bản demo giao diện không yêu cầu GPU, CUDA, dataset hay checkpoint.
-
-## Cài đặt và chạy
-
-Mở terminal tại thư mục `corn_leaf_ui`. Nếu đang ở thư mục gốc repository, chạy `cd corn_leaf_ui` trước.
-
-### Windows (PowerShell)
+Chạy bằng môi trường hiện có:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Nếu máy sử dụng Python Launcher, có thể thay `python` ở lệnh đầu bằng `py -3`; interpreter được chọn cần đáp ứng phiên bản Python ở trên.
+Giao diện dùng nền nông trại ngô và khung kính trong mờ. Hình lá nằm bên trái, vùng chọn ảnh và kết quả dùng chung khu vực bên phải. Kết quả gồm nhãn tiếng Việt, tỷ lệ vùng bệnh và hai ảnh đối chiếu trong các thẻ riêng. Khi đã có kết quả, các thao tác đổi và xóa ảnh vẫn sẵn dùng.
 
-### macOS / Linux
+Các file chính:
 
-```bash
-python3 -m venv .venv
-./.venv/bin/python -m pip install -r requirements.txt
-./.venv/bin/python -m streamlit run app.py
-```
+- `app.py` phục vụ trang mở đầu, tài nguyên và khởi động Streamlit.
+- `analysis_ui.py` chứa luồng chọn ảnh, phân tích và hiển thị kết quả.
+- `entry.html` chứa bố cục mở đầu.
+- `style.css` chứa màu sắc, kích thước, hiệu ứng kính và bố cục theo màn hình.
+- `assets/` chứa ảnh nền, hình lá và mã điều khiển chọn ảnh.
+- `inference.py`, `images.py`, `result_views.py` chứa hợp đồng kết quả, kiểm tra ảnh và phần tô vùng tổn thương.
 
-Mở địa chỉ Streamlit hiển thị trong terminal, thường là `http://localhost:8501`. Dừng ứng dụng bằng `Ctrl+C`. Những lần chạy sau, chỉ cần lệnh cuối tương ứng với hệ điều hành.
+**Nạp ảnh mẫu** mở trực tiếp kết quả của một fixture nội bộ để xem bố cục đầu ra. Không có danh sách hoặc dải bốn ảnh mẫu. Có thể đổi sang ảnh tải lên qua mục Đổi ảnh.
 
-Các lệnh dùng trực tiếp Python trong môi trường ảo, không cần kích hoạt môi trường. Chạy từ thư mục `corn_leaf_ui` để Streamlit đọc cấu hình trong `.streamlit/config.toml`.
+## Trạng thái xử lý
 
-## Sử dụng
+Bộ điều hợp chưa nối trọng số thật và chưa có database. Mẫu mang `simulated=True` trong dữ liệu nội bộ. Ảnh tải lên không được gán dự đoán giả; đổi ảnh sẽ xóa kết quả cũ. Việc bỏ chú thích trên giao diện không thay đổi trạng thái tích hợp này.
 
-- **Xem demo kết quả:** chọn một lớp → **Nạp ảnh mẫu** → **Phân tích**.
-- **Xem ảnh của người dùng:** tải ảnh lên bằng ô chọn tệp hoặc kéo thả. Chức năng dự đoán cho ảnh tải lên sẽ có sau khi tích hợp mô hình.
-
-Tỷ lệ vùng bệnh được tính bằng số pixel vùng bệnh chia tổng số pixel lá khỏe và vùng bệnh, không tính nền. Nếu mask không có pixel lá, ứng dụng báo không thể tính tỷ lệ.
-
-## Cấu trúc mã nguồn
-
-| Tệp | Vai trò |
-| --- | --- |
-| `app.py` | Bố cục, trạng thái phiên và hiển thị kết quả |
-| `inference.py` | Dữ liệu đầu vào/đầu ra, kết quả mô phỏng và điểm nối mô hình |
-| `images.py` | Đọc, kiểm tra ảnh, tạo overlay và tính tỷ lệ vùng bệnh |
-| `style.css` | Định dạng giao diện |
-| `.streamlit/config.toml` | Theme và cấu hình Streamlit |
-| `requirements.txt` | Thư viện cần cài |
-| `tests/test_ui.py` | Kiểm thử xử lý ảnh và luồng giao diện |
-
-## Tích hợp mô hình
-
-Điểm tích hợp là hàm `analyze` trong `inference.py`. Đầu vào chứa ảnh PIL RGB đã chỉnh hướng EXIF; đầu ra là `AnalysisResult` với nhãn bệnh, confidence, mask phân đoạn và thông tin tác nhân nếu có nguồn xác minh.
-
-Mask là mảng hai chiều có cùng kích thước với ảnh đầu vào, dùng nhãn `0 = nền`, `1 = lá khỏe`, `2 = vùng bệnh`. Nếu mô hình resize/crop/padding ảnh, cần đưa mask về đúng hệ tọa độ ảnh gốc trước khi trả kết quả. Có thể dùng `segmentation_mask=None` khi chưa có phân đoạn. Kết quả từ mô hình thật phải đặt `simulated=False`.
+Nhãn phân loại và mặt nạ là hai đầu ra riêng. Tỷ lệ vùng bệnh tính trên phần lá trong mặt nạ, không tính nền; nếu không xác định được phần lá thì không gán 0%.
 
 ## Kiểm thử
-
-Sau khi cài các thư viện, chạy từ thư mục `corn_leaf_ui`:
-
-**Windows:**
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-**macOS / Linux:**
+28 kiểm thử, gồm luồng nút Nạp ảnh mẫu mở kết quả và thay bằng ảnh tải lên không giữ nhãn/mặt nạ của mẫu.
 
-```bash
-./.venv/bin/python -m unittest discover -s tests -v
-```
+## Ghi chú hiển thị và khả năng tiếp cận
 
-Phạm vi và kết quả kiểm tra đã ghi nhận nằm trong [TEST_REPORT.md](TEST_REPORT.md).
+Chạy bằng lệnh cũ. `app.py` dùng API `st.App` để gửi giao diện mở đầu ngay trong tài liệu HTML và nén JavaScript/CSS. `analysis_ui.py` chứa luồng phân tích Streamlit. Bộ chọn ảnh gốc của trình duyệt mở được trước khi runtime tải xong. Chọn ảnh hoặc nạp mẫu sẽ khởi động runtime, có thông báo chờ và đường tải lại nếu gặp lỗi.
+
+Hình lá có kích thước khai báo và hiệu ứng tôn trọng tùy chọn giảm chuyển động. `assets/uploader_a11y.html` bổ sung tên tiếng Việt cho điều khiển Streamlit. Mẫu dùng bảng màu xanh xám, khung ngoài trong mờ và điểm nhấn xanh chanh theo ảnh tham khảo. Phần kết nối runtime và giao diện HTML phụ thuộc Streamlit 1.68.0 đã ghim, cần kiểm tra lại khi nâng phiên bản.
+
+## Nền nông trại và kính mờ
+Ảnh nền assets/farm-background-v1.webp được tạo bằng công cụ tạo ảnh tích hợp và tối ưu WebP (130.954 byte). Nội dung tạo ảnh là nông trại ngô buổi sớm, hàng cây ở tiền cảnh, đồi xa phủ sương, ánh sáng xanh xám dịu và vùng trung tâm thoáng để đặt giao diện kính. Bản gốc được giữ trong thư mục generated_images của Codex.
+
+Khung ngoài rộng tối đa 1500px, độ mờ 10px (8px trên điện thoại) và lớp nền trắng trong suốt. Vùng chọn ảnh hòa với nền chung. Các thẻ đầu ra dùng lớp màu trong suốt trên cùng khung chính để tránh lặp nhiều bộ lọc mờ.

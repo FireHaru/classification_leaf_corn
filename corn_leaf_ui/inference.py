@@ -1,16 +1,20 @@
-"""UI data contract and a labelled, deterministic demo. No model inference yet."""
+"""UI contract and clearly labelled fixtures. Real inference remains unconnected."""
 from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image
 
-
 CLASS_NAMES = ("Healthy", "Common_Rust", "Gray_Leaf_Spot", "Blight")
-DISPLAY_NAMES = {name: name.replace("_", " ") for name in CLASS_NAMES}
+DISPLAY_NAMES = {
+    "Healthy": "Lá khỏe",
+    "Common_Rust": "Bệnh gỉ sắt thường",
+    "Gray_Leaf_Spot": "Bệnh đốm lá xám",
+    "Blight": "Bệnh cháy lá",
+}
 
 
 class InferenceNotConnectedError(RuntimeError):
-    """An uploaded image has no real prediction in this UI-only milestone."""
+    """No real prediction is available for an uploaded image."""
 
 
 @dataclass
@@ -22,16 +26,16 @@ class AnalysisInput:
 
 @dataclass
 class AnalysisResult:
-    # Names follow the existing integrated_predict output where possible.
     disease_label: str
     confidence: float
     segmentation_mask: np.ndarray | None
     simulated: bool
-    pathogen: str = "Unknown / chưa xác minh"
+    pathogen: str = "Unknown / chưa xác minh"  # retained for compatibility; not rendered
+    probabilities: dict[str, float] | None = None
 
 
 def make_sample(class_name: str) -> AnalysisInput:
-    """Generate a schematic leaf fixture, not a dataset image or disease example."""
+    """Generate a schematic UI fixture, not an image from the dataset."""
     if class_name not in CLASS_NAMES:
         raise ValueError("Unknown sample class")
     width, height = 640, 480
@@ -57,8 +61,6 @@ def _sample_mask(class_name: str) -> np.ndarray:
     v = -(xx - 320) * .48 + (yy - 240) * .88
     leaf = (u / 276) ** 2 + (v / 83) ** 2 < 1
     disease = np.zeros_like(leaf)
-    # Geometric fixtures exercise labels, overlay and zero/nonzero ratio states.
-    # Their shapes are deliberately schematic, not pathology annotations.
     if class_name == "Common_Rust":
         disease = ((u + 270) % 57 - 28) ** 2 / 8**2 + ((v + 90) % 35 - 17) ** 2 / 5**2 < 1
     elif class_name == "Gray_Leaf_Spot":
@@ -71,13 +73,13 @@ def _sample_mask(class_name: str) -> np.ndarray:
 
 
 def analyze(source: AnalysisInput) -> AnalysisResult:
-    """Single replaceable entry point. Never invent a result for an upload.
-
-    Future adapter: call the team's integrated_predict with the original RGB
-    image and validate its output here. A real result must use simulated=False.
-    Mask must be mapped back to the original frame before UI rendering.
-    """
+    """Replace this entry point at integration; never fabricate upload results."""
     if source.sample_class is None:
         raise InferenceNotConnectedError("Pipeline chưa được kết nối.")
+    # Synthetic fixtures to exercise the chart, not model probabilities.
     confidence = dict(zip(CLASS_NAMES, (.96, .912, .887, .934)))[source.sample_class]
-    return AnalysisResult(source.sample_class, confidence, _sample_mask(source.sample_class), True)
+    remaining = (1 - confidence) / 3
+    probabilities = {name: confidence if name == source.sample_class else remaining
+                     for name in CLASS_NAMES}
+    return AnalysisResult(source.sample_class, confidence, _sample_mask(source.sample_class),
+                          True, probabilities=probabilities)
