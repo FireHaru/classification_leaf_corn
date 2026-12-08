@@ -37,3 +37,6 @@ Ngày 08/12/2026 — rà soát hai báo cáo Lighthouse 010953 và 011150:
 
 08/12/2026 — đưa giao diện mới vào bản trong VS Code:
 Đã đồng bộ giao diện đang duyệt vào classification_leaf_corn/corn_leaf_ui, dùng .venv của chính thư mục này (Streamlit 1.68.0). 28/28 kiểm thử đạt trong 11,017 giây. Đã kiểm tra trình duyệt mở ảnh mẫu, nhãn tiếng Việt và tỷ lệ, các ảnh đối chiếu, không có nút Phân tích ảnh ở trạng thái đã có kết quả. Ứng dụng ở localhost:8501 chạy app.py trong thư mục dự án này. Bản sao file trước thay nằm ở C:/Users/Admins/Documents/ChatGPT/12/repo_ui_before_sync_20261208.
+
+09/12/2026 — bố cục ảnh gốc và kết quả:
+Ảnh gốc thay hình minh họa bên trái qua cùng URL ảnh do Streamlit quản lý. Bên phải chỉ còn nhãn, tỷ lệ và ảnh tô tổn thương. Xóa ảnh trả lại hình minh họa. Đã kiểm tra không có cuộn ở 1280x720, 1366x768, 1280x650 và 1366x600. Màn hình 390x844 hiển thị đủ tên bệnh, không tràn ngang, không cần cuộn trong trường hợp ảnh mẫu. Khung không dùng cắt nội dung để đạt chiều cao. Kiểm tra bằng ảnh mẫu trên trình duyệt và kiểm thử ảnh tải lên trong AppTest. Không kiểm tra lại tải tệp qua trình duyệt vì thao tác này đã bị từ chối quyền trước đó.

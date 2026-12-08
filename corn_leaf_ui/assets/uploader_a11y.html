@@ -1,9 +1,19 @@
 <script>
 (() => {
   // Never evaluate file names, model output or other user-supplied content.
-  const key = "__cornLeafUploaderA11yV1";
+  const key = "__cornLeafWorkspaceV2";
   if (window[key]) { window[key].apply(); return; }
+  const artwork = document.querySelector(".entry-art");
+  const preview = artwork.querySelector("img");
+  const illustration = preview.getAttribute("src");
+  const caption = artwork.querySelector(".original-caption");
   const update = () => {
+    const original = document.querySelector('.st-key-original_view img');
+    const source = original ? original.getAttribute("src") : illustration;
+    if (preview.getAttribute("src") !== source) preview.setAttribute("src", source);
+    preview.alt = original ? "Ảnh gốc" : "Lá ngô trong khung quét";
+    artwork.classList.toggle("has-original", Boolean(original));
+    caption.hidden = !original;
     document.querySelectorAll('[data-testid="stFileUploaderDropzone"]').forEach(zone => {
       // Streamlit 1.68 uses role=presentation with global ARIA attributes.
       if (zone.getAttribute("role") !== "group") zone.setAttribute("role", "group");
@@ -23,13 +33,15 @@
   };
   let queued = false;
   const observer = new MutationObserver(records => {
-    if (!records.some(record => record.addedNodes.length || record.removedNodes.length)) return;
+    if (!records.some(record => record.type === "attributes" || record.addedNodes.length || record.removedNodes.length)) return;
     if (!queued) {
       queued = true;
       queueMicrotask(() => { queued = false; update(); });
     }
   });
-  observer.observe(document.getElementById("root") || document.body, {childList:true, subtree:true});
+  observer.observe(document.getElementById("root"), {
+    childList:true, subtree:true, attributes:true, attributeFilter:["src"]
+  });
   window[key] = {apply:update, observer};
   update();
 })();

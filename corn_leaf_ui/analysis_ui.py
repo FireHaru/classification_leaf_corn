@@ -78,15 +78,11 @@ def render_result(source, result):
     with area_col, st.container(border=False, key="area_result"):
         st.html('<h2 class="result-section-title">Diện tích vùng bệnh</h2>')
         st.metric("Diện tích vùng bệnh", "Chưa xác định" if ratio is None else f"{ratio * 100:.1f}".replace(".", ",") + "%", label_visibility="collapsed")
-        st.caption("Trên phần lá được phân đoạn, không tính nền." if ratio is not None else
-                   "Chưa có mặt nạ phân đoạn." if mask is None else "Chưa xác định được phần lá trong mặt nạ.")
-    st.html('<h2 class="result-section-title">Đối chiếu trên ảnh</h2>')
-    original, highlighted = st.columns(2, gap="medium")
-    with original, st.container(border=False, key="original_view"):
-        st.html('<div class="viewer-title"><b>Ảnh gốc</b></div>')
-        st.image(source.image, width="stretch")
-    with highlighted, st.container(border=False, key="highlight_view"):
-        st.html('<div class="viewer-title"><b>Vùng tổn thương được tô nổi bật</b></div>')
+        area_note = ("Trên lá, không tính nền." if ratio is not None else
+                     "Chưa có mặt nạ phân đoạn." if mask is None else "Chưa xác định được phần lá trong mặt nạ.")
+        st.html(f'<p class="area-note">{area_note}</p>')
+    with st.container(border=False, key="highlight_view"):
+        st.html('<h2 class="result-section-title">Vùng tổn thương</h2>')
         if mask is None:
             st.info("Chưa có kết quả phân đoạn để tô vùng tổn thương.")
         else:
@@ -143,6 +139,11 @@ def analysis_page():
     with sample:
         render_sample_button(busy)
 
+    # The shell mirrors this native image into the left-hand original view.
+    # Streamlit retains ownership of the image URL and session lifetime.
+    with st.container(border=False, key="original_view"):
+        st.image(source.image, width="stretch")
+
     if status == "success":
         try:
             render_result(source, st.session_state.result)
@@ -160,7 +161,6 @@ def analysis_page():
         st.info("Ảnh đã được tải lên. Mô hình chưa được kết nối nên chưa có dự đoán thật.")
 
     with st.container(border=False, key="preview_workspace"):
-        st.image(source.image, width="stretch")
         render_actions(busy)
 
     if busy:

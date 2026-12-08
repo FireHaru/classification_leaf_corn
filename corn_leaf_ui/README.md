@@ -6,7 +6,7 @@ Chạy bằng môi trường hiện có:
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Giao diện dùng nền nông trại ngô và khung kính trong mờ. Hình lá nằm bên trái, vùng chọn ảnh và kết quả dùng chung khu vực bên phải. Kết quả gồm nhãn tiếng Việt, tỷ lệ vùng bệnh và hai ảnh đối chiếu trong các thẻ riêng. Khi đã có kết quả, các thao tác đổi và xóa ảnh vẫn sẵn dùng.
+Giao diện dùng nền nông trại ngô và khung kính trong mờ thu gọn giữa màn hình. Khi có ảnh, ảnh gốc thay hình lá minh họa ở bên trái. Bên phải hiển thị nhãn tiếng Việt, tỷ lệ vùng bệnh và ảnh tô tổn thương trong các thẻ riêng. Khi đã có kết quả, các thao tác đổi và xóa ảnh vẫn sẵn dùng. Khung được căn theo chiều cao màn hình máy tính để xem trọn kết quả, màn hình hẹp xếp ảnh trên phần kết quả.
 
 Các file chính:
 

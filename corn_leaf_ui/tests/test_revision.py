@@ -39,12 +39,14 @@ class RevisedFlowTests(unittest.TestCase):
         self.assertEqual(at.session_state["status"], "success")
         self.assertTrue(at.session_state["result"].simulated)
         self.assertEqual(at.metric[0].value, DISPLAY_NAMES["Common_Rust"])
+        self.assertEqual(len(at.get("image")), 2)
         at.file_uploader[0].upload("own.png", test_ui.png_bytes(), "image/png").run()
         self.assertIsNone(at.session_state["result"])
         self.assertIsNone(at.session_state["source"].sample_class)
         at.button(key="analyze").click().run()
         self.assertEqual(at.session_state["status"], "not_connected")
         self.assertEqual(len(at.metric), 0)
+        self.assertEqual(len(at.get("image")), 1)
 
     def test_missing_mask_does_not_hide_classification_or_invent_area(self):
         at = self.app()
@@ -54,6 +56,7 @@ class RevisedFlowTests(unittest.TestCase):
         self.assertEqual(len(at.exception), 0)
         self.assertEqual(at.metric[0].value, "Bệnh cháy lá")
         self.assertEqual(at.metric[1].value, "Chưa xác định")
+        self.assertEqual(len(at.get("image")), 1)
         self.assertEqual(len(at.warning), 0)
 
     def test_all_background_is_unknown_area_not_zero_or_healthy(self):
