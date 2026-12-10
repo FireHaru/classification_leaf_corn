@@ -10,48 +10,89 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from PIL import Image
 
 try:
-    from .config import CLASS_NAMES, Config, IMAGENET_MEAN, IMAGENET_STD, get_class_spec, resolve_data_root
-    from .inference import SegImageTransform, filter_lesions_on_leaf, predict_batch_masks
+    from .config import CLASS_NAMES, IMAGENET_MEAN, IMAGENET_STD, Config, get_class_spec, resolve_data_root
+    from .inference import SegImageTransform, _predict_batch_probs
     from .masks import disease_ratio, overlay, read_mask_array, remap_mask_for_num_classes
     from .models import build_model
+    from .postprocess import postprocess_segmentation_mask
     from .train import build_splits
 except ImportError:
-    from config import CLASS_NAMES, Config, IMAGENET_MEAN, IMAGENET_STD, get_class_spec, resolve_data_root
-    from inference import SegImageTransform, filter_lesions_on_leaf, predict_batch_masks
+    from config import CLASS_NAMES, IMAGENET_MEAN, IMAGENET_STD, Config, get_class_spec, resolve_data_root
+    from inference import SegImageTransform, _predict_batch_probs
     from masks import disease_ratio, overlay, read_mask_array, remap_mask_for_num_classes
     from models import build_model
+    from postprocess import postprocess_segmentation_mask
     from train import build_splits
 
 
+def _nanmean_or_none(values: Sequence[float]) -> Optional[float]:
+    arr = np.asarray(values, dtype=np.float64)
+    valid = arr[~np.isnan(arr)]
+    return float(np.mean(valid)) if valid.size > 0 else None
+
+
+def _clean_float_list(values: Sequence[float]) -> List[Optional[float]]:
+    return [None if np.isnan(v) else float(v) for v in values]
+
+
 def _compute_metrics_from_counts(stats: Dict[str, object], class_names: Sequence[str]) -> Dict[str, object]:
+    """Tính IoU/Dice/Precision/Recall; lớp vắng mặt hoàn toàn (union == 0) trả về None để không thổi phồng điểm."""
     inter = stats["inter"]
     union = stats["union"]
     pred_sum = stats["pred"]
     target_sum = stats["target"]
     num_classes = len(inter)
-    iou = [(float(inter[c] / union[c]) if union[c] > 0 else 1.0) for c in range(num_classes)]
+
+    iou = [(float(inter[c] / union[c]) if union[c] > 0 else np.nan) for c in range(num_classes)]
     dice = [
-        (float(2.0 * inter[c] / (pred_sum[c] + target_sum[c])) if (pred_sum[c] + target_sum[c]) > 0 else 1.0)
+        (float(2.0 * inter[c] / (pred_sum[c] + target_sum[c])) if (pred_sum[c] + target_sum[c]) > 0 else np.nan)
         for c in range(num_classes)
     ]
+    precision = [
+        (float(inter[c] / pred_sum[c]) if pred_sum[c] > 0 else (np.nan if target_sum[c] == 0 else 0.0))
+        for c in range(num_classes)
+    ]
+    recall = [
+        (float(inter[c] / target_sum[c]) if target_sum[c] > 0 else (np.nan if pred_sum[c] == 0 else 0.0))
+        for c in range(num_classes)
+    ]
+
     dis_inter = float(stats["dis_inter"])
     dis_union = float(stats["dis_union"])
     dis_pred = float(stats["dis_pred"])
     dis_target = float(stats["dis_target"])
-    diseased_iou = (dis_inter / dis_union) if dis_union > 0 else 1.0
-    diseased_dice = (2.0 * dis_inter / (dis_pred + dis_target)) if (dis_pred + dis_target) > 0 else 1.0
+
+    diseased_iou = (dis_inter / dis_union) if dis_union > 0 else None
+    diseased_dice = (2.0 * dis_inter / (dis_pred + dis_target)) if (dis_pred + dis_target) > 0 else None
+    diseased_precision = (dis_inter / dis_pred) if dis_pred > 0 else (None if dis_target == 0 else 0.0)
+    diseased_recall = (dis_inter / dis_target) if dis_target > 0 else (None if dis_pred == 0 else 0.0)
+
+    clean_iou = _clean_float_list(iou)
+    clean_dice = _clean_float_list(dice)
+    clean_prec = _clean_float_list(precision)
+    clean_rec = _clean_float_list(recall)
+
     return {
-        "miou": float(np.mean(iou)),
-        "mean_dice": float(np.mean(dice)),
-        "bg_iou": iou[0],
-        "healthy_iou": iou[1],
-        "diseased_iou": float(diseased_iou),
-        "diseased_dice": float(diseased_dice),
-        "mean_disease_dice": float(np.mean(dice[2:])),
-        "per_class_dice": {class_names[c]: dice[c] for c in range(2, num_classes)},
+        "miou": _nanmean_or_none(iou),
+        "mean_dice": _nanmean_or_none(dice),
+        "mean_precision": _nanmean_or_none(precision),
+        "mean_recall": _nanmean_or_none(recall),
+        "bg_iou": clean_iou[0],
+        "healthy_iou": clean_iou[1],
+        "diseased_iou": diseased_iou,
+        "diseased_dice": diseased_dice,
+        "diseased_precision": diseased_precision,
+        "diseased_recall": diseased_recall,
+        "mean_disease_dice": _nanmean_or_none(dice[2:]),
+        "mean_disease_precision": _nanmean_or_none(precision[2:]),
+        "mean_disease_recall": _nanmean_or_none(recall[2:]),
+        "per_class_dice": {class_names[c]: clean_dice[c] for c in range(2, num_classes)},
+        "per_class_precision": {class_names[c]: clean_prec[c] for c in range(2, num_classes)},
+        "per_class_recall": {class_names[c]: clean_rec[c] for c in range(2, num_classes)},
     }
 
 
@@ -156,43 +197,30 @@ def _new_counter_dict(num_classes: int) -> Dict[str, object]:
 
 
 def _save_overlay_comparison(
-    img_path: Path,
+    rgb_img: Image.Image,
     gt_full: np.ndarray,
-    pred_raw_small: np.ndarray,
-    pred_filt_small: np.ndarray,
+    pred_raw_full: np.ndarray,
+    pred_filt_full: np.ndarray,
     cls: str,
     colors: Sequence[Tuple[int, int, int]],
     out_path: Path,
 ) -> None:
-    """Lưu ảnh đối chiếu 4 cột: Ảnh gốc | Mask chuẩn | Dự đoán Raw | Dự đoán Filtered."""
+    """Lưu ảnh đối chiếu 4 cột trên độ phân giải gốc (giữ nguyên nền gốc, không phủ màn đen)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    with Image.open(img_path) as im:
-        rgb = np.asarray(im.convert("RGB"))
-    orig_h, orig_w = rgb.shape[:2]
-
-    def _to_orig(small: np.ndarray) -> np.ndarray:
-        if small.shape == (orig_h, orig_w):
-            return small
-        return np.asarray(
-            Image.fromarray(small, mode="L").resize((orig_w, orig_h), resample=Image.NEAREST),
-            dtype=np.uint8,
-        )
-
-    raw_full = _to_orig(pred_raw_small)
-    filt_full = _to_orig(pred_filt_small)
+    rgb = np.asarray(rgb_img, dtype=np.uint8)
     dr_gt = disease_ratio(gt_full)
-    dr_raw = disease_ratio(raw_full)
-    dr_filt = disease_ratio(filt_full)
+    dr_raw = disease_ratio(pred_raw_full)
+    dr_filt = disease_ratio(pred_filt_full)
 
     fig, axes = plt.subplots(1, 4, figsize=(15, 4.0))
     panels = [
         (rgb, f"Ảnh gốc ({cls})"),
-        (overlay(rgb, gt_full, colors=colors, alpha=0.45), f"Mask chuẩn ({f'{dr_gt:.1%}' if dr_gt is not None else 'N/A'})"),
-        (overlay(rgb, raw_full, colors=colors, alpha=0.45), f"Raw ({f'{dr_raw:.1%}' if dr_raw is not None else 'N/A'})"),
-        (overlay(rgb, filt_full, colors=colors, alpha=0.45), f"Filtered ({f'{dr_filt:.1%}' if dr_filt is not None else 'N/A'})"),
+        (overlay(rgb, gt_full, colors=colors, alpha=0.42, ignore_background=True), f"Mask chuẩn ({f'{dr_gt:.1%}' if dr_gt is not None else 'N/A'})"),
+        (overlay(rgb, pred_raw_full, colors=colors, alpha=0.42, ignore_background=True), f"Raw ({f'{dr_raw:.1%}' if dr_raw is not None else 'N/A'})"),
+        (overlay(rgb, pred_filt_full, colors=colors, alpha=0.42, ignore_background=True), f"Filtered ({f'{dr_filt:.1%}' if dr_filt is not None else 'N/A'})"),
     ]
     for ax, (panel, title) in zip(axes, panels):
         ax.imshow(panel)
@@ -213,7 +241,7 @@ def evaluate_checkpoint(
     max_overlays: int = 0,
     use_tta: bool = False,
 ) -> Dict[str, object]:
-    """Đánh giá checkpoint ở 2 chế độ: raw (argmax) và filtered (sau filter_lesions_on_leaf)."""
+    """Đánh giá checkpoint ở 2 chế độ raw và filtered dùng chung pipeline hậu xử lý chuẩn với CornLeafSegmenter."""
     dev = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     saved = torch.load(checkpoint_path, map_location=dev, weights_only=False)
     class_names = tuple(saved.get("class_names", CLASS_NAMES))
@@ -234,7 +262,6 @@ def evaluate_checkpoint(
     model.eval()
 
     transform = SegImageTransform(image_size=image_size, mean=IMAGENET_MEAN, std=IMAGENET_STD)
-    h, w = image_size
 
     totals = {"raw": _new_counter_dict(num_classes), "filtered": _new_counter_dict(num_classes)}
     by_cls = {
@@ -248,42 +275,56 @@ def evaluate_checkpoint(
     for start in range(0, len(samples), max(1, batch_size)):
         batch = samples[start : start + max(1, batch_size)]
         xs = []
-        gts = []
-        gt_fulls = []
-        classes = []
-        img_paths = []
+        rgb_imgs: List[Image.Image] = []
+        gt_fulls: List[np.ndarray] = []
+        classes: List[str] = []
+        img_paths: List[Path] = []
+
+        # Mở mỗi ảnh duy nhất 1 lần cho toàn bộ batch
         for _, ip, mp, cls in batch:
             with Image.open(ip) as im:
-                xs.append(transform(im.convert("RGB")))
-            remapped = remap_mask_for_num_classes(read_mask_array(mp), cls, num_classes)
+                rgb_im = im.convert("RGB")
+            rgb_imgs.append(rgb_im)
+            xs.append(transform(rgb_im))
+            remapped = remap_mask_for_num_classes(read_mask_array(mp), cls, num_classes).astype(np.uint8)
             gt_fulls.append(remapped)
-            gt_pil = Image.fromarray(remapped.astype(np.uint8), mode="L").resize((w, h), resample=Image.NEAREST)
-            gts.append(np.asarray(gt_pil, dtype=np.uint8))
             classes.append(cls)
             img_paths.append(ip)
 
         batch_tensor = torch.stack(xs, dim=0).to(dev)
-        preds_raw = predict_batch_masks(model, batch_tensor, use_tta=use_tta)
+        probs_batch = _predict_batch_probs(model, batch_tensor, use_tta=use_tta)
 
-        for pred_raw, gt, gt_full, cls, ip in zip(preds_raw, gts, gt_fulls, classes, img_paths):
-            pred_filt = filter_lesions_on_leaf(pred_raw)
+        for idx_in_batch, (rgb_im, gt_full, cls, ip) in enumerate(zip(rgb_imgs, gt_fulls, classes, img_paths)):
+            orig_h, orig_w = gt_full.shape[:2]
+            prob_t = probs_batch[idx_in_batch : idx_in_batch + 1]
+            if prob_t.shape[-2:] != (orig_h, orig_w):
+                prob_t = F.interpolate(prob_t, size=(orig_h, orig_w), mode="bilinear", align_corners=False)
+            pred_raw_full = prob_t[0].argmax(dim=0).to(torch.uint8).cpu().numpy()
+
+            # Dùng đúng chuỗi hậu xử lý chuẩn của CornLeafSegmenter
+            pred_filt_full = postprocess_segmentation_mask(
+                rgb=rgb_im,
+                mask=pred_raw_full,
+                isolate_main_leaf=True,
+                filter_background_noise=True,
+            )
             cls_counts[cls] += 1
 
             if overlay_dir is not None and (max_overlays <= 0 or n_overlays_saved < max_overlays):
                 out_png = overlay_dir / f"{cls}__{ip.stem}.png"
-                _save_overlay_comparison(ip, gt_full, pred_raw, pred_filt, cls, colors, out_png)
+                _save_overlay_comparison(rgb_im, gt_full, pred_raw_full, pred_filt_full, cls, colors, out_png)
                 n_overlays_saved += 1
 
-            _accumulate(totals["raw"], pred_raw, gt, num_classes)
-            _accumulate(totals["filtered"], pred_filt, gt, num_classes)
-            _accumulate(by_cls["raw"][cls], pred_raw, gt, num_classes)
-            _accumulate(by_cls["filtered"][cls], pred_filt, gt, num_classes)
+            _accumulate(totals["raw"], pred_raw_full, gt_full, num_classes)
+            _accumulate(totals["filtered"], pred_filt_full, gt_full, num_classes)
+            _accumulate(by_cls["raw"][cls], pred_raw_full, gt_full, num_classes)
+            _accumulate(by_cls["filtered"][cls], pred_filt_full, gt_full, num_classes)
 
-            if not np.any(gt >= 2):
+            if not np.any(gt_full >= 2):
                 healthy_fp["total_healthy_images"] += 1
-                healthy_fp["total_px"] += int(gt.size)
-                raw_fp_px = int(np.sum(pred_raw >= 2))
-                filt_fp_px = int(np.sum(pred_filt >= 2))
+                healthy_fp["total_px"] += int(gt_full.size)
+                raw_fp_px = int(np.sum(pred_raw_full >= 2))
+                filt_fp_px = int(np.sum(pred_filt_full >= 2))
                 healthy_fp["raw_px"] += raw_fp_px
                 healthy_fp["filtered_px"] += filt_fp_px
                 if raw_fp_px > 0:
@@ -312,6 +353,14 @@ def evaluate_checkpoint(
         "per_class": per_class,
         "healthy_false_positive": healthy_fp,
     }
+
+
+def _fmt_metric(val: Optional[float]) -> str:
+    return f"{val:.4f}" if val is not None else "N/A"
+
+
+def _round_or_empty(val: Optional[float]) -> object:
+    return round(val, 4) if val is not None else ""
 
 
 def parse_args():
@@ -355,10 +404,14 @@ def main():
     json_path = out_dir / f"{split_tag}_eval_metrics.json"
     csv_path = out_dir / f"{split_tag}_per_class_metrics.csv"
 
-    json_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    json_path.write_text(json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
-        writer.writerow(["class_folder", "mode", "n", "miou", "mean_dice", "bg_iou", "healthy_iou", "diseased_iou", "diseased_dice"])
+        writer.writerow([
+            "class_folder", "mode", "n",
+            "miou", "mean_dice", "bg_iou", "healthy_iou",
+            "diseased_iou", "diseased_dice", "diseased_precision", "diseased_recall",
+        ])
         for cls, entry in report["per_class"].items():
             for mode in ("raw", "filtered"):
                 m = entry[mode]
@@ -366,12 +419,14 @@ def main():
                     cls,
                     mode,
                     entry["n"],
-                    round(m["miou"], 4),
-                    round(m["mean_dice"], 4),
-                    round(m["bg_iou"], 4),
-                    round(m["healthy_iou"], 4),
-                    round(m["diseased_iou"], 4),
-                    round(m["diseased_dice"], 4),
+                    _round_or_empty(m["miou"]),
+                    _round_or_empty(m["mean_dice"]),
+                    _round_or_empty(m["bg_iou"]),
+                    _round_or_empty(m["healthy_iou"]),
+                    _round_or_empty(m["diseased_iou"]),
+                    _round_or_empty(m["diseased_dice"]),
+                    _round_or_empty(m["diseased_precision"]),
+                    _round_or_empty(m["diseased_recall"]),
                 ])
 
     print(
@@ -381,20 +436,24 @@ def main():
     for mode in ("raw", "filtered"):
         m = report[mode]
         print(
-            f"  [{mode:8s}] mIoU={m['miou']:.4f} | mean_Dice={m['mean_dice']:.4f} | "
-            f"bg_IoU={m['bg_iou']:.4f} | healthy_IoU={m['healthy_iou']:.4f} | "
-            f"diseased_Dice={m['diseased_dice']:.4f} | mean_disease_Dice={m['mean_disease_dice']:.4f}"
+            f"  [{mode:8s}] mIoU={_fmt_metric(m['miou'])} | mean_Dice={_fmt_metric(m['mean_dice'])} | "
+            f"diseased_IoU={_fmt_metric(m['diseased_iou'])} | diseased_Dice={_fmt_metric(m['diseased_dice'])} | "
+            f"diseased_Prec={_fmt_metric(m['diseased_precision'])} | diseased_Rec={_fmt_metric(m['diseased_recall'])}"
         )
     if report["num_classes"] > 3:
-        print("\nDice theo từng loại bệnh (filtered):")
-        for d_name, d_val in report["filtered"]["per_class_dice"].items():
-            print(f"  - {d_name:<15s}: {d_val:.4f}")
-    print("\nChi tiết theo lớp (filtered):")
+        print("\nChỉ số theo từng loại bệnh (filtered):")
+        for d_name in report["filtered"]["per_class_dice"]:
+            d_val = _fmt_metric(report["filtered"]["per_class_dice"][d_name])
+            p_val = _fmt_metric(report["filtered"]["per_class_precision"][d_name])
+            r_val = _fmt_metric(report["filtered"]["per_class_recall"][d_name])
+            print(f"  - {d_name:<15s}: Dice={d_val} | Prec={p_val} | Rec={r_val}")
+    print("\nChi tiết theo thư mục lớp (filtered):")
     for cls, entry in report["per_class"].items():
         m = entry["filtered"]
         print(
-            f"  - {cls:<15s} (n={entry['n']:2d}): mIoU={m['miou']:.4f} | "
-            f"healthy_IoU={m['healthy_iou']:.4f} | diseased_Dice={m['diseased_dice']:.4f}"
+            f"  - {cls:<15s} (n={entry['n']:2d}): mIoU={_fmt_metric(m['miou'])} | "
+            f"diseased_Dice={_fmt_metric(m['diseased_dice'])} | "
+            f"Prec={_fmt_metric(m['diseased_precision'])} | Rec={_fmt_metric(m['diseased_recall'])}"
         )
     fp = report["healthy_false_positive"]
     if fp["total_healthy_images"] > 0:

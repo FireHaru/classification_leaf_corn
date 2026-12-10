@@ -17,6 +17,11 @@ from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from torchvision.transforms import ColorJitter, InterpolationMode
 
 try:
+    import cv2
+except ImportError:
+    cv2 = None
+
+try:
     from .config import Config, IMAGENET_MEAN, IMAGENET_STD, get_class_spec, resolve_data_root, seed_everything
     from .losses import build_criterion
     from .masks import pair_files, read_mask_array, remap_mask_for_num_classes
@@ -37,6 +42,8 @@ class CornLeafSegDataset(Dataset):
         image_size: Tuple[int, int] = (256, 256),
         augment: bool = False,
         num_classes: int = 3,
+        copy_paste_prob: float = 0.25,
+        green_bg_prob: float = 0.0,
         mean: Tuple[float, float, float] = IMAGENET_MEAN,
         std: Tuple[float, float, float] = IMAGENET_STD,
     ):
@@ -44,13 +51,155 @@ class CornLeafSegDataset(Dataset):
         self.image_size = tuple(image_size)
         self.augment = augment
         self.num_classes = int(num_classes)
+        self.copy_paste_prob = float(copy_paste_prob) if augment else 0.0
+        self.green_bg_prob = float(green_bg_prob) if augment else 0.0
         self.mean = torch.tensor(mean, dtype=torch.float32).view(3, 1, 1)
         self.std = torch.tensor(std, dtype=torch.float32).view(3, 1, 1)
         # Giảm hue xuống 0.02 để không làm đất nâu biến thành đỏ bệnh hoặc lá xanh ngả nâu
         self.color_jitter = ColorJitter(brightness=0.25, contrast=0.25, saturation=0.20, hue=0.02)
 
+        # Lập chỉ mục các ảnh có chứa vùng bệnh (>= 2) để phục vụ Copy-Paste ghép đa bệnh
+        self.diseased_indices: List[int] = []
+        if self.augment and self.num_classes == 5 and self.copy_paste_prob > 0.0:
+            for idx, (_, _, mp, cls) in enumerate(self.samples):
+                remapped = remap_mask_for_num_classes(read_mask_array(mp), cls, self.num_classes)
+                if np.any(remapped >= 2):
+                    self.diseased_indices.append(idx)
+
     def __len__(self) -> int:
         return len(self.samples)
+
+    def _load_raw_pil_pair(self, idx: int) -> Tuple[Image.Image, Image.Image]:
+        _, img_path, mask_path, cls = self.samples[idx]
+        with Image.open(img_path) as im:
+            img = im.convert("RGB")
+        remapped = remap_mask_for_num_classes(read_mask_array(mask_path), cls, self.num_classes)
+        mask = Image.fromarray(remapped.astype(np.uint8), mode="L")
+        return img, mask
+
+    def _apply_lesion_copy_paste(
+        self, img_a: Image.Image, mask_a: Image.Image
+    ) -> Tuple[Image.Image, Image.Image]:
+        """Cắt vùng bệnh từ ảnh train khác dán lên vùng lá khỏe (1) để tạo mẫu lá đa bệnh."""
+        if not self.diseased_indices:
+            return img_a, mask_a
+
+        arr_a = np.asarray(img_a, dtype=np.uint8).copy()
+        msk_a = np.asarray(mask_a, dtype=np.uint8).copy()
+        healthy_coords = np.argwhere(msk_a == 1)
+        if len(healthy_coords) < 150:
+            return img_a, mask_a
+
+        idx_b = random.choice(self.diseased_indices)
+        img_b, mask_b = self._load_raw_pil_pair(idx_b)
+        H, W = msk_a.shape
+        if img_b.size != (W, H):
+            img_b = img_b.resize((W, H), resample=Image.BILINEAR)
+            mask_b = mask_b.resize((W, H), resample=Image.NEAREST)
+
+        arr_b = np.asarray(img_b, dtype=np.uint8)
+        msk_b = np.asarray(mask_b, dtype=np.uint8)
+
+        # Ưu tiên chọn loại bệnh khác với loại bệnh đã có trên ảnh A
+        classes_a = set(np.unique(msk_a).tolist()) & {2, 3, 4}
+        classes_b = set(np.unique(msk_b).tolist()) & {2, 3, 4}
+        candidates = list(classes_b - classes_a) or list(classes_b)
+        if not candidates:
+            return img_a, mask_a
+
+        cls_b = random.choice(candidates)
+        lesion_bin = (msk_b == cls_b).astype(np.uint8)
+        ys, xs = np.where(lesion_bin == 1)
+        if len(ys) < 25:
+            return img_a, mask_a
+
+        y1, y2 = int(ys.min()), int(ys.max()) + 1
+        x1, x2 = int(xs.min()), int(xs.max()) + 1
+        patch_img = arr_b[y1:y2, x1:x2]
+        patch_bin = lesion_bin[y1:y2, x1:x2]
+
+        # Thu nhỏ nhẹ nếu vùng vết bệnh quá lớn so với ảnh A
+        scale = min(1.0, (0.45 * H) / max(1, patch_bin.shape[0]), (0.45 * W) / max(1, patch_bin.shape[1]))
+        if scale < 1.0:
+            nh = max(4, int(round(patch_bin.shape[0] * scale)))
+            nw = max(4, int(round(patch_bin.shape[1] * scale)))
+            patch_img = np.asarray(
+                Image.fromarray(patch_img, mode="RGB").resize((nw, nh), resample=Image.BILINEAR),
+                dtype=np.uint8,
+            )
+            patch_bin = np.asarray(
+                Image.fromarray(patch_bin, mode="L").resize((nw, nh), resample=Image.NEAREST),
+                dtype=np.uint8,
+            )
+
+        cy, cx = healthy_coords[random.randrange(len(healthy_coords))]
+        ph, pw = patch_bin.shape
+        top = max(0, min(H - ph, int(cy) - ph // 2))
+        left = max(0, min(W - pw, int(cx) - pw // 2))
+
+        # Chỉ dán đè lên pixel lá khỏe (mask_a == 1), không làm tràn ra nền (0)
+        roi_mask = msk_a[top : top + ph, left : left + pw]
+        paste_zone = (patch_bin == 1) & (roi_mask == 1)
+        if int(paste_zone.sum()) < 15:
+            return img_a, mask_a
+
+        arr_a[top : top + ph, left : left + pw][paste_zone] = patch_img[paste_zone]
+        msk_a[top : top + ph, left : left + pw][paste_zone] = np.uint8(cls_b)
+        return Image.fromarray(arr_a, mode="RGB"), Image.fromarray(msk_a, mode="L")
+
+    @staticmethod
+    def _add_green_background_distractors(img: Image.Image, mask: Image.Image) -> Image.Image:
+        """Thêm nhiễu xanh rêu và dải thân cây mờ vào vùng nền (mask == 0) để phá lối tắt màu xanh."""
+        if cv2 is None:
+            return img
+
+        msk = np.asarray(mask, dtype=np.uint8)
+        bg = msk == 0
+        if int(bg.sum()) < 150:
+            return img
+
+        h, w = msk.shape
+        img_rgb = np.asarray(img, dtype=np.uint8)
+        canvas = img_rgb.copy()
+        bg_ys, bg_xs = np.where(bg)
+
+        # 1. Mô phỏng 1-3 mảng rêu / cỏ xanh loang trên nền đất
+        for _ in range(random.randint(1, 3)):
+            idx = random.randrange(len(bg_ys))
+            cy, cx = int(bg_ys[idx]), int(bg_xs[idx])
+            ax1 = random.randint(max(6, w // 25), max(12, w // 6))
+            ax2 = random.randint(max(6, h // 25), max(12, h // 6))
+            angle = random.randint(0, 179)
+            moss_color = (
+                random.randint(40, 95),
+                random.randint(85, 155),
+                random.randint(25, 75),
+            )
+            cv2.ellipse(canvas, (cx, cy), (ax1, ax2), angle, 0, 360, moss_color, -1)
+
+        # 2. Mô phỏng 1-2 thân cây / cọng cỏ xanh chạy ngang hậu cảnh
+        for _ in range(random.randint(1, 2)):
+            x1, y1 = random.randint(0, w - 1), random.randint(0, h - 1)
+            x2, y2 = random.randint(0, w - 1), random.randint(0, h - 1)
+            thick = random.randint(max(4, min(h, w) // 40), max(10, min(h, w) // 12))
+            stem_color = (
+                random.randint(55, 120),
+                random.randint(105, 185),
+                random.randint(40, 95),
+            )
+            cv2.line(canvas, (x1, y1), (x2, y2), stem_color, thick)
+
+        # Làm mờ nhẹ mô phỏng hậu cảnh ngoài vùng lấy nét
+        blur_k = random.choice((5, 7, 9))
+        canvas = cv2.GaussianBlur(canvas, (blur_k, blur_k), 0)
+
+        # Chỉ trộn lên pixel nền (mask == 0), không chạm vào phiến lá thật
+        alpha = random.uniform(0.55, 0.90)
+        out = img_rgb.copy()
+        out[bg] = (
+            alpha * canvas[bg].astype(np.float32) + (1.0 - alpha) * img_rgb[bg].astype(np.float32)
+        ).astype(np.uint8)
+        return Image.fromarray(out, mode="RGB")
 
     @staticmethod
     def _random_bg_rgb() -> Tuple[int, int, int]:
@@ -58,7 +207,6 @@ class CornLeafSegDataset(Dataset):
         if random.random() < 0.35:
             return (0, 0, 0)
         base = random.randint(30, 105)
-        # Hơi thiên nâu đất hoặc xám tối ngoài ruộng
         r = min(255, max(0, base + random.randint(0, 28)))
         g = min(255, max(0, base + random.randint(-10, 12)))
         b = min(255, max(0, base - random.randint(5, 25)))
@@ -66,6 +214,10 @@ class CornLeafSegDataset(Dataset):
 
     def _augment_pair(self, img: Image.Image, mask: Image.Image) -> Tuple[Image.Image, Image.Image]:
         h, w = self.image_size
+
+        # 0. Copy-Paste ghép 2 bệnh trên cùng 1 lá (khi train 5 lớp)
+        if self.copy_paste_prob > 0.0 and random.random() < self.copy_paste_prob:
+            img, mask = self._apply_lesion_copy_paste(img, mask)
 
         # 1. Lật ngang / dọc ngẫu nhiên
         if random.random() < 0.5:
@@ -130,7 +282,11 @@ class CornLeafSegDataset(Dataset):
             img = img.resize((w, h), resample=Image.BILINEAR)
             mask = mask.resize((w, h), resample=Image.NEAREST)
 
-        # 4. Biến đổi ánh sáng, màu sắc & làm mờ nhẹ chống nhiễu hạt đất/rung tay ngoài ruộng
+        # 4. Chèn nhiễu nền xanh (rêu / thân cây) vào vùng nền (mask == 0) để chống nhận nhầm lá
+        if self.green_bg_prob > 0.0 and random.random() < self.green_bg_prob:
+            img = self._add_green_background_distractors(img, mask)
+
+        # 5. Biến đổi ánh sáng, màu sắc & làm mờ nhẹ chống nhiễu hạt đất/rung tay ngoài ruộng
         if random.random() < 0.7:
             img = self.color_jitter(img)
         if random.random() < 0.2:
@@ -139,11 +295,7 @@ class CornLeafSegDataset(Dataset):
         return img, mask
 
     def __getitem__(self, idx: int):
-        _, img_path, mask_path, cls = self.samples[idx]
-        with Image.open(img_path) as im:
-            img = im.convert("RGB")
-        remapped = remap_mask_for_num_classes(read_mask_array(mask_path), cls, self.num_classes)
-        mask = Image.fromarray(remapped.astype(np.uint8), mode="L")
+        img, mask = self._load_raw_pil_pair(idx)
 
         h, w = self.image_size
         if self.augment:
@@ -230,22 +382,11 @@ def build_splits(
 def compute_class_weights(
     train_samples: Sequence[Tuple[str, Path, Path, str]],
     num_classes: int = 3,
-    min_weight: float = 0.6,
-    max_weight: float = 1.25,
 ) -> List[float]:
-    """Tính trọng số nghịch đảo tần suất pixel trên tập train (kìm biên [0.6, 1.25] tránh tô tràn nền đất)."""
-    counts = np.zeros(num_classes, dtype=np.float64)
-    for _, _, mp, cls in train_samples:
-        arr = remap_mask_for_num_classes(read_mask_array(mp), cls, num_classes)
-        for c in range(num_classes):
-            counts[c] += np.sum(arr == c)
-    total = counts.sum()
-    if total == 0 or np.any(counts == 0):
-        return [1.0] * num_classes
-    freqs = counts / total
-    inv = 1.0 / (freqs + 1e-6)
-    inv = inv / inv.mean()
-    return [round(float(np.clip(w, min_weight, max_weight)), 4) for w in inv]
+    """Phạt cao hơn ở lớp nền (0) để ngăn mô hình tô tràn sang đất/ngón tay."""
+    if num_classes == 3:
+        return [1.3, 1.0, 1.4]
+    return [1.3, 1.0, 1.4, 1.4, 1.4]
 
 
 def evaluate_epoch(
@@ -333,10 +474,12 @@ def parse_args():
     parser.add_argument("--num-workers", type=int, default=0, help="Số worker nạp dữ liệu DataLoader")
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--weight-decay", type=float, default=1e-2)
-    parser.add_argument("--decoder-dropout", type=float, default=0.15, help="Dropout2d ở các tầng sâu của decoder")
+    parser.add_argument("--decoder-dropout", type=float, default=0.05, help="Dropout2d ở các tầng sâu của decoder")
     parser.add_argument("--freeze-encoder-epochs", type=int, default=3, help="Số epoch đầu đóng băng encoder pretrained (0 = tắt)")
     parser.add_argument("--grad-clip", type=float, default=1.0, help="Giới hạn chuẩn gradient (0 = tắt)")
-    parser.add_argument("--label-smoothing", type=float, default=0.05, help="Label smoothing cho phần CE/Focal")
+    parser.add_argument("--label-smoothing", type=float, default=0.0, help="Label smoothing cho phần CE/Focal")
+    parser.add_argument("--copy-paste-prob", type=float, default=0.25, help="Xác suất ghép thêm vết bệnh khác lên lá khỏe khi train 5 lớp")
+    parser.add_argument("--green-bg-prob", type=float, default=0.0, help="Xác suất chèn nhiễu rêu/thân cây xanh vào vùng nền khi train")
     parser.add_argument(
         "--loss",
         type=str,
@@ -406,7 +549,14 @@ def main():
     pin_memory = device.type == "cuda"
     print(f"Device: {device} | AMP: {use_amp} | image_size: {cfg.image_size}")
 
-    train_ds = CornLeafSegDataset(splits["train"], image_size=cfg.image_size, augment=True, num_classes=cfg.num_classes)
+    train_ds = CornLeafSegDataset(
+        splits["train"],
+        image_size=cfg.image_size,
+        augment=True,
+        num_classes=cfg.num_classes,
+        copy_paste_prob=args.copy_paste_prob,
+        green_bg_prob=args.green_bg_prob,
+    )
     train_clean_ds = CornLeafSegDataset(splits["train"], image_size=cfg.image_size, augment=False, num_classes=cfg.num_classes)
     val_ds = CornLeafSegDataset(splits["val"] or splits["train"], image_size=cfg.image_size, augment=False, num_classes=cfg.num_classes)
     test_ds = CornLeafSegDataset(splits["test"] or val_ds.samples, image_size=cfg.image_size, augment=False, num_classes=cfg.num_classes)
@@ -571,6 +721,8 @@ def main():
         "class_names": list(cfg.class_names),
         "image_size": list(cfg.image_size),
         "loss_name": args.loss,
+        "copy_paste_prob": args.copy_paste_prob,
+        "green_bg_prob": args.green_bg_prob,
         "class_weights": class_weights,
         "val_best": best_ckpt["val_metrics"],
         "test_metrics": test_metrics,

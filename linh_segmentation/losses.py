@@ -9,7 +9,11 @@ import torch.nn.functional as F
 
 
 class SoftDiceLoss(nn.Module):
-    """Multi-class Soft Dice Loss tính trên xác suất softmax (chỉ lấy trung bình các lớp có mặt trong batch)."""
+    """Multi-class Soft Dice Loss tính trên xác suất softmax.
+
+    Khi `present_only=True`, tính trên các lớp có mặt trong Ground Truth HOẶC bị mô hình
+    dự đoán sai đáng kể (`pred_sum > fp_threshold`) để vẫn phạt lỗi tô nhầm lớp vắng mặt.
+    """
 
     def __init__(
         self,
@@ -17,12 +21,14 @@ class SoftDiceLoss(nn.Module):
         ignore_background: bool = False,
         ignore_index: int = -100,
         present_only: bool = True,
+        fp_threshold: float = 1.0,
     ):
         super().__init__()
         self.smooth = smooth
         self.ignore_background = ignore_background
         self.ignore_index = ignore_index
         self.present_only = present_only
+        self.fp_threshold = float(fp_threshold)
 
     def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
         num_classes = logits.shape[1]
@@ -46,18 +52,20 @@ class SoftDiceLoss(nn.Module):
 
         dims = (0, 2, 3)
         intersection = torch.sum(probs * targets_one_hot, dim=dims)
+        pred_sum = torch.sum(probs, dim=dims)
         target_sum = torch.sum(targets_one_hot, dim=dims)
-        cardinality = torch.sum(probs, dim=dims) + target_sum
+        cardinality = pred_sum + target_sum
         dice_per_class = (2.0 * intersection + self.smooth) / (cardinality + self.smooth)
+
         if self.present_only:
-            present = target_sum > 0
+            present = (target_sum > 0) | (pred_sum > self.fp_threshold)
             if torch.any(present):
                 return 1.0 - dice_per_class[present].mean()
         return 1.0 - dice_per_class.mean()
 
 
 class MultiClassFocalLoss(nn.Module):
-    """Multi-class Focal Loss giúp tập trung vào pixel ranh giới và đốm bệnh khó."""
+    """Multi-class Focal Loss tính log_softmax một lần và chuẩn hóa đúng theo tổng trọng số lớp."""
 
     def __init__(
         self,
@@ -67,7 +75,9 @@ class MultiClassFocalLoss(nn.Module):
         label_smoothing: float = 0.0,
     ):
         super().__init__()
-        self.gamma = gamma
+        if not (0.0 <= float(label_smoothing) < 1.0):
+            raise ValueError(f"label_smoothing phải thuộc [0, 1), nhận {label_smoothing}")
+        self.gamma = float(gamma)
         self.ignore_index = ignore_index
         self.label_smoothing = float(label_smoothing)
         if class_weights is not None:
@@ -77,26 +87,29 @@ class MultiClassFocalLoss(nn.Module):
 
     def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
         targets = targets.long()
-        ce = F.cross_entropy(
-            logits,
-            targets,
-            weight=self.weight,
-            ignore_index=self.ignore_index,
-            reduction="none",
-            label_smoothing=self.label_smoothing,
-        )
         valid = targets != self.ignore_index
         if not torch.any(valid):
-            return ce.sum() * 0.0
+            return logits.sum() * 0.0
 
-        ce_valid = ce[valid]
         log_probs = F.log_softmax(logits, dim=1)
-        targets_clamped = torch.where(valid, targets, torch.zeros_like(targets))
-        log_pt = log_probs.gather(1, targets_clamped.unsqueeze(1)).squeeze(1)[valid]
+        safe_targets = torch.where(valid, targets, torch.zeros_like(targets))
+        log_pt = log_probs.gather(1, safe_targets.unsqueeze(1)).squeeze(1)[valid]
         pt = log_pt.exp()
 
-        focal = ((1.0 - pt) ** self.gamma) * ce_valid
-        return focal.mean()
+        nll = -log_pt
+        if self.label_smoothing > 0.0:
+            smooth_loss = -log_probs.mean(dim=1)[valid]
+            ce_unweighted = (1.0 - self.label_smoothing) * nll + self.label_smoothing * smooth_loss
+        else:
+            ce_unweighted = nll
+
+        focal_unweighted = ((1.0 - pt) ** self.gamma) * ce_unweighted
+
+        if self.weight is not None:
+            w = self.weight.to(device=logits.device, dtype=logits.dtype)
+            w_valid = w[targets[valid]]
+            return (focal_unweighted * w_valid).sum() / w_valid.sum().clamp_min(1e-6)
+        return focal_unweighted.mean()
 
 
 class SafeCrossEntropyLoss(nn.Module):
@@ -156,7 +169,7 @@ class CEDiceLoss(nn.Module):
 
 
 class FocalDiceLoss(nn.Module):
-    """Tổ hợp Multi-class Focal Loss và Soft Dice Loss (tập trung lớp lá và vùng bệnh)."""
+    """Tổ hợp Multi-class Focal Loss và Soft Dice Loss (tối ưu cả biên nền, lá khỏe và vùng bệnh)."""
 
     def __init__(
         self,
@@ -164,7 +177,7 @@ class FocalDiceLoss(nn.Module):
         gamma: float = 2.0,
         focal_weight: float = 0.5,
         dice_weight: float = 0.5,
-        ignore_background: bool = True,
+        ignore_background: bool = False,
         ignore_index: int = -100,
         label_smoothing: float = 0.0,
     ):
@@ -221,7 +234,7 @@ def build_criterion(
             gamma=gamma,
             focal_weight=ce_weight,
             dice_weight=dice_weight,
-            ignore_background=True if ignore_background is None else ignore_background,
+            ignore_background=False if ignore_background is None else ignore_background,
             ignore_index=ignore_index,
             label_smoothing=label_smoothing,
         )

@@ -1,12 +1,12 @@
 """Single-image segmentation interface matching dang_classification/inference.py."""
 from __future__ import annotations
 
-from collections import deque
 from pathlib import Path
 from typing import Dict, Optional, Tuple, Union
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from PIL import Image
 
 try:
@@ -16,141 +16,58 @@ except ImportError:
 
 try:
     from .config import CLASS_NAMES, IMAGENET_MEAN, IMAGENET_STD, get_class_spec
-    from .masks import disease_ratio, disease_ratios_by_class
+    from .masks import (
+        HIGH_CONTRAST_COLORS_5,
+        annotate_disease_contours,
+        extract_disease_boxes,
+    )
     from .models import build_model
+    from .postprocess import (
+        DEFAULT_ALPHA_THRESH,
+        _filter_lesions_numpy,
+        _should_keep_component,
+        apply_foreground_filter,
+        compute_adaptive_box_config,
+        extract_foreground_mask,
+        filter_lesions_on_leaf,
+        filter_main_leaf,
+        postprocess_segmentation_mask,
+        prune_and_cap_boxes,
+    )
 except ImportError:
     from config import CLASS_NAMES, IMAGENET_MEAN, IMAGENET_STD, get_class_spec
-    from masks import disease_ratio, disease_ratios_by_class
+    from masks import (
+        HIGH_CONTRAST_COLORS_5,
+        annotate_disease_contours,
+        extract_disease_boxes,
+    )
     from models import build_model
-
-
-def _should_keep_component(
-    area: int,
-    leaf_hits: int,
-    border_pixels: int,
-    has_healthy_leaf: bool,
-    min_leaf_contact: float,
-    min_area: int,
-    large_lesion_area: int,
-    min_standalone_area: int,
-) -> bool:
-    """Quyết định giữ hay loại một cụm liên thông lớp bệnh (2)."""
-    if area < min_area:
-        return False
-    if not has_healthy_leaf:
-        # Ảnh lá bệnh nặng toàn phần (không còn lá khỏe): giữ mảng bệnh lớn, chỉ lọc nhiễu nhỏ.
-        return area >= min_standalone_area
-    if border_pixels == 0:
-        return True
-    if area >= large_lesion_area and leaf_hits > 0:
-        # Vết bệnh lớn ở đầu/mép lá có thể tiếp giáp nền nhiều hơn lá khỏe: chỉ cần chạm lá khỏe là giữ.
-        return True
-    return (leaf_hits / border_pixels) >= min_leaf_contact
-
-
-def filter_lesions_on_leaf(
-    mask: np.ndarray,
-    min_leaf_contact: float = 0.35,
-    min_area: int = 3,
-    large_lesion_area: int = 150,
-    min_standalone_area: int = 64,
-) -> np.ndarray:
-    """Loại bỏ các cụm dự đoán vùng bệnh (>= 2) trôi nổi ngoài nền mà không bám phiến lá khỏe (1)."""
-    cleaned = mask.copy()
-    healthy = cleaned == 1
-    diseased = cleaned >= 2
-
-    if not np.any(diseased):
-        return cleaned
-
-    has_healthy = bool(np.any(healthy))
-
-    if cv2 is not None:
-        num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(
-            diseased.astype(np.uint8), connectivity=8
-        )
-        kernel = np.ones((3, 3), np.uint8)
-        for comp_id in range(1, num_labels):
-            area = int(stats[comp_id, cv2.CC_STAT_AREA])
-            comp_mask = labels == comp_id
-            if not has_healthy:
-                if not _should_keep_component(
-                    area, 0, 0, False, min_leaf_contact, min_area, large_lesion_area, min_standalone_area
-                ):
-                    cleaned[comp_mask] = 0
-                continue
-            dilated = cv2.dilate(comp_mask.astype(np.uint8), kernel, iterations=1) == 1
-            border = dilated & (~comp_mask)
-            border_pixels = int(border.sum())
-            leaf_hits = int(healthy[border].sum()) if border_pixels > 0 else 0
-            if not _should_keep_component(
-                area, leaf_hits, border_pixels, True, min_leaf_contact, min_area, large_lesion_area, min_standalone_area
-            ):
-                cleaned[comp_mask] = 0
-        return cleaned
-
-    return _filter_lesions_numpy(
-        cleaned,
-        healthy,
-        diseased,
-        has_healthy,
-        min_leaf_contact,
-        min_area,
-        large_lesion_area,
-        min_standalone_area,
+    from postprocess import (
+        DEFAULT_ALPHA_THRESH,
+        _filter_lesions_numpy,
+        _should_keep_component,
+        apply_foreground_filter,
+        compute_adaptive_box_config,
+        extract_foreground_mask,
+        filter_lesions_on_leaf,
+        filter_main_leaf,
+        postprocess_segmentation_mask,
+        prune_and_cap_boxes,
     )
 
-
-def _filter_lesions_numpy(
-    cleaned: np.ndarray,
-    healthy: np.ndarray,
-    diseased: np.ndarray,
-    has_healthy: bool,
-    min_leaf_contact: float,
-    min_area: int,
-    large_lesion_area: int,
-    min_standalone_area: int,
-) -> np.ndarray:
-    """Nhánh fallback thuần NumPy (8-liên thông) dùng chung quy tắc với nhánh OpenCV."""
-    h, w = diseased.shape
-    visited = np.zeros((h, w), dtype=bool)
-    ys, xs = np.nonzero(diseased)
-    for sy, sx in zip(ys.tolist(), xs.tolist()):
-        if visited[sy, sx]:
-            continue
-        comp = []
-        border_set = set()
-        q = deque([(sy, sx)])
-        visited[sy, sx] = True
-        while q:
-            cy, cx = q.popleft()
-            comp.append((cy, cx))
-            for dy in (-1, 0, 1):
-                ny = cy + dy
-                if ny < 0 or ny >= h:
-                    continue
-                for dx in (-1, 0, 1):
-                    if dy == 0 and dx == 0:
-                        continue
-                    nx = cx + dx
-                    if nx < 0 or nx >= w:
-                        continue
-                    if diseased[ny, nx]:
-                        if not visited[ny, nx]:
-                            visited[ny, nx] = True
-                            q.append((ny, nx))
-                    else:
-                        border_set.add((ny, nx))
-
-        border_pixels = len(border_set)
-        leaf_hits = sum(1 for by, bx in border_set if healthy[by, bx]) if (has_healthy and border_pixels) else 0
-        if not _should_keep_component(
-            len(comp), leaf_hits, border_pixels, has_healthy, min_leaf_contact, min_area, large_lesion_area, min_standalone_area
-        ):
-            for py, px in comp:
-                cleaned[py, px] = 0
-
-    return cleaned
+__all__ = [
+    "CornLeafSegmenter",
+    "DEFAULT_ALPHA_THRESH",
+    "SegImageTransform",
+    "apply_foreground_filter",
+    "compute_adaptive_box_config",
+    "extract_foreground_mask",
+    "filter_lesions_on_leaf",
+    "filter_main_leaf",
+    "postprocess_segmentation_mask",
+    "predict_batch_masks",
+    "prune_and_cap_boxes",
+]
 
 
 class SegImageTransform:
@@ -174,17 +91,21 @@ class SegImageTransform:
         return (tensor - self.mean) / self.std
 
 
-def predict_batch_masks(model: torch.nn.Module, x: torch.Tensor, use_tta: bool = False) -> np.ndarray:
-    """Suy luận batch tensor [B, 3, H, W] ra mảng nhãn [B, H, W] uint8 (hỗ trợ TTA lật ngang/dọc)."""
+def _predict_batch_probs(model: torch.nn.Module, x: torch.Tensor, use_tta: bool = False) -> torch.Tensor:
+    """Suy luận batch tensor [B, 3, H, W] ra bản đồ xác suất [B, C, H, W]."""
     with torch.inference_mode():
         if not use_tta:
-            preds = model(x).argmax(dim=1)
-        else:
-            probs = torch.softmax(model(x), dim=1)
-            probs_h = torch.flip(torch.softmax(model(torch.flip(x, dims=[-1])), dim=1), dims=[-1])
-            probs_v = torch.flip(torch.softmax(model(torch.flip(x, dims=[-2])), dim=1), dims=[-2])
-            preds = ((probs + probs_h + probs_v) / 3.0).argmax(dim=1)
-        return preds.to(torch.uint8).cpu().numpy()
+            return torch.softmax(model(x), dim=1)
+        probs = torch.softmax(model(x), dim=1)
+        probs_h = torch.flip(torch.softmax(model(torch.flip(x, dims=[-1])), dim=1), dims=[-1])
+        probs_v = torch.flip(torch.softmax(model(torch.flip(x, dims=[-2])), dim=1), dims=[-2])
+        return (probs + probs_h + probs_v) / 3.0
+
+
+def predict_batch_masks(model: torch.nn.Module, x: torch.Tensor, use_tta: bool = False) -> np.ndarray:
+    """Suy luận batch tensor [B, 3, H, W] ra mảng nhãn [B, H, W] uint8 (hỗ trợ TTA lật ngang/dọc)."""
+    probs = _predict_batch_probs(model, x, use_tta=use_tta)
+    return probs.argmax(dim=1).to(torch.uint8).cpu().numpy()
 
 
 class CornLeafSegmenter:
@@ -200,11 +121,13 @@ class CornLeafSegmenter:
         checkpoint: Union[str, Path],
         device: Optional[str] = None,
         filter_background_noise: bool = True,
+        isolate_main_leaf: bool = True,
         merge_diseases_on_call: bool = False,
         use_tta: bool = False,
     ):
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self.filter_background_noise = filter_background_noise
+        self.isolate_main_leaf = isolate_main_leaf
         self.merge_diseases_on_call = merge_diseases_on_call
         self.use_tta = use_tta
         saved = torch.load(checkpoint, map_location=self.device, weights_only=False)
@@ -238,6 +161,40 @@ class CornLeafSegmenter:
                 return im.convert("RGB")
         return image.convert("RGB")
 
+    def _predict_internal(
+        self,
+        rgb: Image.Image,
+        merge_diseases: bool = False,
+        use_tta: Optional[bool] = None,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """Nội suy bilinear bản đồ xác suất lên kích thước gốc trước khi argmax, rồi hậu xử lý 1 lần."""
+        orig_w, orig_h = rgb.size
+        x = self.transform(rgb).unsqueeze(0).to(self.device)
+        tta_flag = self.use_tta if use_tta is None else bool(use_tta)
+
+        probs_t = _predict_batch_probs(self.model, x, use_tta=tta_flag)
+
+        if merge_diseases and self.num_classes > 3:
+            probs_t = torch.cat(
+                [probs_t[:, :2], probs_t[:, 2:].sum(dim=1, keepdim=True)], dim=1
+            )
+
+        if probs_t.shape[-2:] != (orig_h, orig_w):
+            probs_t = F.interpolate(
+                probs_t, size=(orig_h, orig_w), mode="bilinear", align_corners=False
+            )
+
+        probs_full = probs_t[0].cpu().numpy()
+        mask_full = probs_full.argmax(axis=0).astype(np.uint8)
+
+        mask_full = postprocess_segmentation_mask(
+            rgb=rgb,
+            mask=mask_full,
+            isolate_main_leaf=self.isolate_main_leaf,
+            filter_background_noise=self.filter_background_noise,
+        )
+        return mask_full, probs_full
+
     def predict(
         self,
         image: Union[str, Path, Image.Image],
@@ -246,23 +203,8 @@ class CornLeafSegmenter:
     ) -> np.ndarray:
         """Nhận đường dẫn hoặc ảnh PIL RGB; trả về mask 2D uint8 (H, W) theo 3 hoặc 5 lớp."""
         rgb = self._load_rgb(image)
-        orig_w, orig_h = rgb.size
-        x = self.transform(rgb).unsqueeze(0).to(self.device)
-        tta_flag = self.use_tta if use_tta is None else bool(use_tta)
-        pred_small = predict_batch_masks(self.model, x, use_tta=tta_flag)[0]
-
-        if self.filter_background_noise:
-            pred_small = filter_lesions_on_leaf(pred_small)
-
-        if merge_diseases and self.num_classes > 3:
-            pred_small = np.where(pred_small >= 2, np.uint8(2), pred_small)
-
-        if pred_small.shape != (orig_h, orig_w):
-            pred_pil = Image.fromarray(pred_small, mode="L").resize(
-                (orig_w, orig_h), resample=Image.NEAREST
-            )
-            return np.asarray(pred_pil, dtype=np.uint8)
-        return pred_small
+        mask, _ = self._predict_internal(rgb, merge_diseases=merge_diseases, use_tta=use_tta)
+        return mask
 
     def __call__(self, image: Union[str, Path, Image.Image]) -> np.ndarray:
         """Cho phép truyền trực tiếp instance `CornLeafSegmenter` làm `segmenter` trong `integrated_predict`."""
@@ -272,17 +214,122 @@ class CornLeafSegmenter:
         self,
         image: Union[str, Path, Image.Image],
         use_tta: Optional[bool] = None,
+        overlay_alpha: float = 0.0,
+        min_box_area: Optional[int] = None,
+        merge_kernel_size: Optional[int] = None,
+        adaptive: bool = True,
     ) -> Dict[str, object]:
-        """Trả về mask kèm tỷ lệ vùng bệnh tổng và theo từng loại bệnh phục vụ kiểm thử và UI."""
-        mask = self.predict(image, use_tta=use_tta)
+        """Trả về mask, tỷ lệ bệnh, danh sách khung nhãn từng vùng bệnh và ảnh minh họa."""
+        rgb = self._load_rgb(image)
+        rgb_np = np.asarray(rgb, dtype=np.uint8)
+        mask, probs = self._predict_internal(rgb, merge_diseases=False, use_tta=use_tta)
         total_px = mask.size
+
+        # Gọt mép ngoài phiến lá theo tỷ lệ kích thước ảnh để xóa nhiễu viền đồng bộ với contour
+        eval_mask = mask.copy()
+        if cv2 is not None and np.any(eval_mask >= 1):
+            h_m, w_m = eval_mask.shape[:2]
+            erode_r = max(1, min(4, int(round(0.008 * min(h_m, w_m)))))
+            k_size = erode_r * 2 + 1
+            leaf_bin = (eval_mask >= 1).astype(np.uint8)
+            erode_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_size, k_size))
+            inner_leaf = cv2.erode(leaf_bin, erode_k, iterations=1)
+            if int(inner_leaf.sum()) > 0:
+                eval_mask[(eval_mask >= 2) & (inner_leaf == 0)] = 1
+
+        # 1. Tính tham số khung (tự động theo mật độ bệnh hoặc dùng giá trị truyền tay)
+        cfg = compute_adaptive_box_config(eval_mask) if adaptive else {
+            "level": "manual",
+            "min_box_area": min_box_area or 50,
+            "merge_kernel_size": merge_kernel_size or 11,
+            "min_class_leaf_ratio": 0.0,
+            "min_disease_share": 0.0,
+            "max_boxes": 20,
+        }
+        eff_min_area = min_box_area if min_box_area is not None else cfg["min_box_area"]
+        eff_merge_k = merge_kernel_size if merge_kernel_size is not None else cfg["merge_kernel_size"]
+
+        # 2. Tính tỷ lệ diện tích bệnh & lọc bệnh hợp lệ theo tỷ trọng kép (đồng nhất cho 3 & 5 lớp)
+        leaf_px = int((eval_mask >= 1).sum())
+        total_dis_px = int((eval_mask >= 2).sum())
+        has_leaf = leaf_px > 0
+        total_ratio = (total_dis_px / float(leaf_px)) if has_leaf else None
+
+        breakdown: Dict[str, Optional[float]] = {}
+        valid_labels: set[str] = set()
+        for cls_idx in range(2, len(self.class_names)):
+            name = self.class_names[cls_idx]
+            c_px = int((eval_mask == cls_idx).sum())
+            ratio_on_leaf = (c_px / float(leaf_px)) if has_leaf else 0.0
+            breakdown[name] = ratio_on_leaf if has_leaf else None
+            if has_leaf and total_dis_px > 0:
+                share_of_disease = c_px / float(total_dis_px)
+                if (
+                    ratio_on_leaf >= cfg["min_class_leaf_ratio"]
+                    and share_of_disease >= cfg["min_disease_share"]
+                ):
+                    valid_labels.add(name)
+
+        # 3. Trích khung rồi cắt gọn TRƯỚC khi vẽ ảnh annotated
+        raw_boxes = extract_disease_boxes(
+            mask=eval_mask,
+            probs=probs,
+            class_names=self.class_names,
+            min_area=eff_min_area,
+            merge_kernel_size=eff_merge_k,
+        )
+        boxes = prune_and_cap_boxes(
+            raw_boxes,
+            allowed_labels=valid_labels if adaptive else set(self.class_names[2:]),
+            max_boxes=cfg["max_boxes"],
+        )
+        active_box_classes = {str(b.get("raw_class", b["label"])) for b in boxes}
+        if adaptive:
+            valid_labels &= active_box_classes
+
+        # 4. Vẽ viền contour 2 vòng + đồng bộ ngược danh sách bệnh & số vùng thực sự vẽ lên ảnh
+        allowed_set = valid_labels if adaptive else set(self.class_names[2:])
+        allowed_class_ids = [
+            i for i in range(2, len(self.class_names))
+            if self.class_names[i] in allowed_set
+        ]
+        contour_colors = (
+            HIGH_CONTRAST_COLORS_5
+            if self.num_classes >= 5
+            else dict(enumerate(self.class_colors))
+        )
+        annotated, drawn_class_ids, num_drawn_regions = annotate_disease_contours(
+            rgb_np=rgb_np,
+            mask=eval_mask,
+            allowed_class_ids=allowed_class_ids,
+            class_names=dict(enumerate(self.class_names)),
+            class_colors=contour_colors,
+            overlay_alpha=overlay_alpha,
+            min_contour_area=eff_min_area,
+            max_tags_per_class=1,
+            erode_border=False,
+        )
+
+        drawn_set = set(drawn_class_ids)
+        boxes = [b for b in boxes if int(b["class_id"]) in drawn_set]
+        detected_diseases = [
+            self.class_names[i]
+            for i in range(2, len(self.class_names))
+            if i in drawn_set
+        ]
         return {
-            "segmentation_mask": mask,
+            "segmentation_mask": eval_mask,
             "class_names": self.class_names,
-            "diseased_area_ratio": disease_ratio(mask),
-            "disease_breakdown": disease_ratios_by_class(mask, self.class_names),
+            "has_leaf": has_leaf,
+            "severity_level": cfg["level"],
+            "diseased_area_ratio": total_ratio,
+            "disease_breakdown": breakdown,
+            "detected_diseases": detected_diseases,
+            "num_drawn_regions": num_drawn_regions,
+            "boxes": boxes,
+            "annotated_image": annotated,
             "pixel_fractions": {
-                name: float((mask == idx).sum() / total_px)
+                name: float((eval_mask == idx).sum() / total_px)
                 for idx, name in enumerate(self.class_names)
             },
         }

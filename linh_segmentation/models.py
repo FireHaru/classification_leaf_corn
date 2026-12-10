@@ -43,9 +43,10 @@ class DecoderBlock(nn.Module):
 
     def forward(self, x: torch.Tensor, skip: torch.Tensor) -> torch.Tensor:
         x = self.up(x)
-        assert x.shape[-2:] == skip.shape[-2:], (
-            f"Lệch kích thước: sau upsample {tuple(x.shape[-2:])} vs skip {tuple(skip.shape[-2:])}"
-        )
+        if x.shape[-2:] != skip.shape[-2:]:
+            raise ValueError(
+                f"Lệch kích thước: sau upsample {tuple(x.shape[-2:])} vs skip {tuple(skip.shape[-2:])}"
+            )
         return self.drop(self.conv(torch.cat([x, skip], dim=1)))
 
 
@@ -60,9 +61,8 @@ class FinalBlock(nn.Module):
         self.head = nn.Conv2d(mid_channels, num_classes, kernel_size=1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        assert x.ndim == 4 and x.shape[1] == self.in_channels, (
-            f"Cần [B, {self.in_channels}, H, W], nhận {tuple(x.shape)}"
-        )
+        if x.ndim != 4 or x.shape[1] != self.in_channels:
+            raise ValueError(f"Cần [B, {self.in_channels}, H, W], nhận {tuple(x.shape)}")
         return self.head(self.conv(self.up(x)))
 
 
@@ -83,11 +83,11 @@ class ResNet34Encoder(nn.Module):
         del backbone
 
     def forward(self, x: torch.Tensor):
-        assert x.ndim == 4 and x.shape[1] == 3, f"Cần [B,3,H,W], nhận {tuple(x.shape)}"
+        if x.ndim != 4 or x.shape[1] != 3:
+            raise ValueError(f"Cần [B, 3, H, W], nhận {tuple(x.shape)}")
         total = self.strides[-1]
-        assert x.shape[-2] % total == 0 and x.shape[-1] % total == 0, (
-            f"H, W phải chia hết cho {total}, nhận {tuple(x.shape[-2:])}"
-        )
+        if x.shape[-2] % total != 0 or x.shape[-1] % total != 0:
+            raise ValueError(f"H, W phải chia hết cho {total}, nhận {tuple(x.shape[-2:])}")
         stem = self.stem(x)
         f1 = self.layer1(self.maxpool(stem))
         f2 = self.layer2(f1)
@@ -97,7 +97,7 @@ class ResNet34Encoder(nn.Module):
 
 
 class UNetResNet34(nn.Module):
-    """U-Net encoder ResNet34: [B,3,H,W] -> logits [B,3,H,W] (0=nền, 1=lá khỏe, 2=bệnh)."""
+    """U-Net encoder ResNet34: [B,3,H,W] -> logits [B,C,H,W] (3 hoặc 5 lớp)."""
 
     def __init__(
         self,
@@ -107,7 +107,8 @@ class UNetResNet34(nn.Module):
         dropout: float = 0.0,
     ):
         super().__init__()
-        assert len(decoder_channels) == 5, "Cần 5 giá trị: dec4, dec3, dec2, dec1, final"
+        if len(decoder_channels) != 5:
+            raise ValueError(f"Cần 5 giá trị (dec4, dec3, dec2, dec1, final), nhận {len(decoder_channels)}")
         self.num_classes = num_classes
         self.decoder_channels = tuple(decoder_channels)
         self.dropout = float(dropout)
@@ -123,7 +124,12 @@ class UNetResNet34(nn.Module):
 
     @classmethod
     def from_config(cls, cfg) -> "UNetResNet34":
-        return cls(cfg.num_classes, cfg.decoder_channels, cfg.pretrained)
+        return cls(
+            num_classes=cfg.num_classes,
+            decoder_channels=cfg.decoder_channels,
+            pretrained=cfg.pretrained,
+            dropout=float(getattr(cfg, "decoder_dropout", 0.0)),
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         stem, f1, f2, f3, f4 = self.encoder(x)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Optional, Tuple, Union
 
@@ -22,15 +22,15 @@ IMAGENET_STD: Tuple[float, float, float] = (0.229, 0.224, 0.225)
 CLASS_NAMES: Tuple[str, ...] = ("background", "healthy_leaf", "diseased_region")
 CLASS_COLORS: Tuple[Tuple[int, int, int], ...] = ((0, 0, 0), (0, 200, 0), (220, 0, 0))
 
-# Chế độ thử nghiệm 5 lớp (tách vùng bệnh theo loại):
-# 0=nền, 1=lá khỏe, 2=Common_Rust (đỏ), 3=Gray_Leaf_Spot (vàng cam), 4=Blight (tím)
+# Chế độ thử nghiệm 5 lớp (tách vùng bệnh theo loại, bảng màu tương phản cao):
+# 0=nền, 1=lá khỏe (xanh lá), 2=Common_Rust (Cyan), 3=Gray_Leaf_Spot (Vàng), 4=Blight (Hồng tím)
 CLASS_NAMES_5: Tuple[str, ...] = ("background", "healthy_leaf", "Common_Rust", "Gray_Leaf_Spot", "Blight")
 CLASS_COLORS_5: Tuple[Tuple[int, int, int], ...] = (
     (0, 0, 0),
-    (0, 200, 0),
-    (220, 0, 0),
-    (245, 180, 0),
-    (160, 32, 240),
+    (46, 204, 113),
+    (0, 230, 255),
+    (255, 230, 0),
+    (230, 40, 255),
 )
 DISEASE_FOLDER_TO_CLASS_5: Dict[str, int] = {
     "Common_Rust": 2,
@@ -46,6 +46,7 @@ def get_class_spec(num_classes: int = 3) -> Tuple[Tuple[str, ...], Tuple[Tuple[i
     if num_classes == 5:
         return CLASS_NAMES_5, CLASS_COLORS_5
     raise ValueError(f"Chỉ hỗ trợ num_classes=3 hoặc 5, nhận {num_classes}")
+
 
 MODULE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = MODULE_DIR.parent
@@ -86,7 +87,7 @@ def resolve_data_root(data_root: Optional[Union[str, Path]] = None) -> Path:
 
 @dataclass(frozen=True)
 class Config:
-    data_root: Path = resolve_data_root()
+    data_root: Path = field(default_factory=resolve_data_root)
     out_dir: Path = DEFAULT_ARTIFACTS_DIR
 
     image_size: Tuple[int, int] = (256, 256)
@@ -128,15 +129,15 @@ class Config:
         return self.data_root / "code"
 
     def validate(self) -> "Config":
-        assert self.in_channels == 3, "ResNet34 pretrained yêu cầu 3 kênh đầu vào"
-        assert len(self.class_colors) == self.num_classes, "class_colors phải khớp class_names"
-        assert len(self.decoder_channels) == len(ENCODER_STRIDES), (
-            "Số khối decoder phải bằng số feature map của encoder"
-        )
+        if self.in_channels != 3:
+            raise ValueError("ResNet34 pretrained yêu cầu 3 kênh đầu vào")
+        if len(self.class_colors) != self.num_classes:
+            raise ValueError("class_colors phải khớp class_names")
+        if len(self.decoder_channels) != len(ENCODER_STRIDES):
+            raise ValueError("Số khối decoder phải bằng số feature map của encoder")
         total_stride = ENCODER_STRIDES[-1]
-        assert all(s % total_stride == 0 for s in self.image_size), (
-            f"image_size {self.image_size} phải chia hết cho {total_stride}"
-        )
+        if not all(s % total_stride == 0 for s in self.image_size):
+            raise ValueError(f"image_size {self.image_size} phải chia hết cho {total_stride}")
         return self
 
     def summary(self) -> None:
