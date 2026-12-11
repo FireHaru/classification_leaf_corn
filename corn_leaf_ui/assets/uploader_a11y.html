@@ -1,0 +1,48 @@
+<script>
+(() => {
+  // Never evaluate file names, model output or other user-supplied content.
+  const key = "__cornLeafWorkspaceV2";
+  if (window[key]) { window[key].apply(); return; }
+  const artwork = document.querySelector(".entry-art");
+  const preview = artwork.querySelector("img");
+  const illustration = preview.getAttribute("src");
+  const caption = artwork.querySelector(".original-caption");
+  const update = () => {
+    const original = document.querySelector('.st-key-original_view img');
+    const source = original ? original.getAttribute("src") : illustration;
+    if (preview.getAttribute("src") !== source) preview.setAttribute("src", source);
+    preview.alt = original ? "Ảnh gốc" : "Lá ngô trong khung quét";
+    artwork.classList.toggle("has-original", Boolean(original));
+    caption.hidden = !original;
+    document.querySelectorAll('[data-testid="stFileUploaderDropzone"]').forEach(zone => {
+      // Streamlit 1.68 uses role=presentation with global ARIA attributes.
+      if (zone.getAttribute("role") !== "group") zone.setAttribute("role", "group");
+      if (!zone.getAttribute("aria-label")) zone.setAttribute("aria-label", "Chọn ảnh lá ngô");
+      const input = zone.querySelector('input[type="file"]');
+      if (input && input.getAttribute("aria-label") !== "Chọn ảnh lá ngô") input.setAttribute("aria-label", "Chọn ảnh lá ngô");
+      zone.querySelectorAll("button").forEach(button => {
+        const original = button.getAttribute("aria-label") || button.textContent || "";
+        const label = /cancel|hủy|huỷ/i.test(original) ? "Hủy tải ảnh"
+          : button.closest('[data-testid="stFileChipDeleteBtn"]') || /delete|remove|xóa/i.test(original)
+            ? "Xóa ảnh" : "Chọn ảnh";
+        // A real accessible name is needed: CSS-generated text is insufficient.
+        if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
+        if (button.dataset.leafUploadLabel !== label) button.dataset.leafUploadLabel = label;
+      });
+    });
+  };
+  let queued = false;
+  const observer = new MutationObserver(records => {
+    if (!records.some(record => record.type === "attributes" || record.addedNodes.length || record.removedNodes.length)) return;
+    if (!queued) {
+      queued = true;
+      queueMicrotask(() => { queued = false; update(); });
+    }
+  });
+  observer.observe(document.getElementById("root"), {
+    childList:true, subtree:true, attributes:true, attributeFilter:["src"]
+  });
+  window[key] = {apply:update, observer};
+  update();
+})();
+</script>

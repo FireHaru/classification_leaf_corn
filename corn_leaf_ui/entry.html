@@ -1,0 +1,29 @@
+<div id="leaf-page" role="main">
+  <div class="page-width">
+    <header class="masthead">
+      <div class="brand"><span class="brand-icon" aria-hidden="true">❧</span> LÁ NGÔ</div>
+    </header>
+    <div class="entry-heading">
+      <h1>Phân tích bệnh trên lá ngô</h1>
+      <p>Đảm bảo ảnh rõ nét, đủ sáng và thấy trọn bề mặt lá.</p>
+    </div>
+    <div class="analysis-layout">
+      <div class="entry-art">
+        <span class="original-caption" hidden>Ảnh gốc</span>
+        <img src="{{leaf_uri}}" width="470" height="300" alt="Lá ngô trong khung quét">
+      </div>
+      <noscript><style>.entry-picker { display: none; }</style>Bật JavaScript để chọn và phân tích ảnh.</noscript>
+      <div class="entry-picker" role="group" aria-label="Chọn ảnh lá ngô">
+        <span class="upload-arrow" aria-hidden="true">↑</span>
+        <label class="pick-file">Chọn ảnh
+          <input type="file" aria-label="Chọn ảnh" accept="image/jpeg,image/png,.jpg,.jpeg,.png">
+        </label>
+        <b>Kéo và thả ảnh lá ngô vào đây</b>
+        <small>JPG, JPEG hoặc PNG · tối đa 10 MB</small>
+        <button type="button" class="pick-sample">Nạp ảnh mẫu <span aria-hidden="true">→</span></button>
+        <p role="status" class="picker-status"></p>
+      </div>
+      <div id="root"></div>
+    </div>
+  </div>
+</div>
