@@ -23,11 +23,13 @@ Project đồ án dùng Deep Learning để phân loại ảnh lá ngô thành b
 │   ├── test_classifier.py
 │   └── requirements.txt
 └── dang_segmentation/
+    ├── Segmentation_Training.ipynb
     ├── models.py
     ├── data.py
     ├── train.py
     ├── evaluate.py
     ├── inference.py
+    ├── test_segmenter.py
     └── ANNOTATION_GUIDELINE_LINH.md
 ```
 
@@ -95,6 +97,6 @@ result = classifier.predict("leaf.jpg")
 3. **Đăng:** nối hai hàm inference, kiểm thử luồng tích hợp và cập nhật báo cáo/slide.
 4. **Cường:** cung cấp dataset qua kênh lưu trữ phù hợp, hoàn thiện duyệt mask và guideline annotation.
 
-Module U-Net, huấn luyện, đánh giá, inference và quy tắc chỉ lấy lá chính nằm trong `dang_segmentation/`; xem [hướng dẫn segmentation](dang_segmentation/README.md). Mặc định script chỉ huấn luyện trên mask đã duyệt, vì các mask pilot hiện đang chờ review.
+Module U-Net, notebook Jupyter, đánh giá, inference, file thử ảnh thật và quy tắc chỉ lấy lá chính nằm trong `dang_segmentation/`; xem [hướng dẫn segmentation](dang_segmentation/README.md). Mặc định chỉ train trên mask đã duyệt; pilot hiện còn chờ review.
 
 Một số ảnh segmentation bệnh thuộc validation của classification. Khi đánh giá pipeline tích hợp cần dùng tập đánh giá độc lập với dữ liệu huấn luyện của cả hai mô hình. Mask pilot còn chờ duyệt nên kết quả segmentation chưa được xem là kết quả cuối.

@@ -42,10 +42,19 @@ class SegmentationDataset(Dataset):
         self.image_size = image_size
         self.augment = augment and split == "train"
         with (self.root / "segmentation" / "manifest.csv").open(encoding="utf-8-sig", newline="") as f:
-            rows = [row for row in csv.DictReader(f) if row["split"] == split]
+            all_rows = [row for row in csv.DictReader(f) if row["split"] == split]
+        rows = all_rows
         if require_reviewed:
             rows = [row for row in rows if row.get("review_status", "").lower() in {"approved", "reviewed", "đã duyệt"}]
         if not rows:
+            if require_reviewed:
+                statuses = sorted({row.get("review_status", "missing") or "missing" for row in all_rows})
+                raise ValueError(
+                    f"No reviewed segmentation samples in split={split}. "
+                    f"Found {len(all_rows)} rows with review_status={statuses}. "
+                    "Review/fix masks using the primary-leaf rule, then mark approved in segmentation/manifest.csv. "
+                    "Use allow-pending only for a technical pilot, not for final metrics."
+                )
             raise ValueError(f"No segmentation samples in split={split} under {self.root}")
         self.rows = rows
 

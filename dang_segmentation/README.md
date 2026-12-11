@@ -2,6 +2,8 @@
 
 U-Net với encoder ResNet34 ImageNet pretrained, ba lớp đầu ra `0=background`, `1=target_leaf`, `2=diseased_region`. Dữ liệu ảnh/mask lấy từ manifest của Cường; augment lật ngang/dọc được áp dụng đồng bộ ảnh và mask.
 
+Notebook đầy đủ từ rà dữ liệu, huấn luyện đến thử ảnh thật: [Segmentation_Training.ipynb](Segmentation_Training.ipynb). Chọn kernel `Python (.venv CUDA)`.
+
 ## Trước khi train
 
 Đọc [quy tắc rà soát mask](ANNOTATION_GUIDELINE_LINH.md). 40 mask hiện ở trạng thái `pending_peer_review`, và quy tắc mới là chỉ lấy lá chính. Vì vậy chương trình mặc định chỉ nhận các hàng đã duyệt trong manifest. Khi hoàn tất rà, cập nhật `review_status` của những mask đạt yêu cầu thành `approved`.
@@ -46,6 +48,14 @@ mask = segmenter.predict_mask("leaf.jpg")  # uint8 H×W, labels 0/1/2
 ```
 
 `segmenter` cũng callable với ảnh PIL RGB để dùng tại điểm tích hợp classification. Mask trả về cùng kích thước ảnh gốc. Lớp 1 là lá chính đã thấy; các lá nền/không chắc chắn để nền lớp 0.
+
+Sau khi huấn luyện và có `artifacts/best.pt`, chạy file test ảnh thật:
+
+```powershell
+.venv\Scripts\python.exe dang_segmentation\test_segmenter.py
+```
+
+Chọn ảnh bên ngoài tập dữ liệu trong hộp thoại. Script lưu mask grayscale và overlay vào `dang_segmentation/artifacts/real_image_predictions/`. Có thể truyền `--image "D:\duong-dan\anh-la-ngo.jpg"` để bỏ qua hộp thoại. Cần kiểm tra overlay thủ công trước khi dùng kết quả demo.
 
 ## Giới hạn hiện tại
 
