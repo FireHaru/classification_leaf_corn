@@ -1,0 +1,3 @@
+# Install PyTorch/torchvision as a compatible CPU or CUDA pair.
+numpy>=1.24
+Pillow>=10.0

@@ -1,0 +1,52 @@
+# Segmentation module của Linh
+
+U-Net với encoder ResNet34 ImageNet pretrained, ba lớp đầu ra `0=background`, `1=target_leaf`, `2=diseased_region`. Dữ liệu ảnh/mask lấy từ manifest của Cường; augment lật ngang/dọc được áp dụng đồng bộ ảnh và mask.
+
+## Trước khi train
+
+Đọc [quy tắc rà soát mask](ANNOTATION_GUIDELINE_LINH.md). 40 mask hiện ở trạng thái `pending_peer_review`, và quy tắc mới là chỉ lấy lá chính. Vì vậy chương trình mặc định chỉ nhận các hàng đã duyệt trong manifest. Khi hoàn tất rà, cập nhật `review_status` của những mask đạt yêu cầu thành `approved`.
+
+Để thử pipeline trên mask chưa duyệt, phải ghi rõ đây là pilot bằng `--allow-pending-review`; không dùng kết quả đó làm metric chính thức.
+
+## Huấn luyện
+
+Chạy ở thư mục gốc project. Mặc định script tự tìm folder dữ liệu Cường. Có thể truyền `--data-root` tới thư mục chứa `segmentation/manifest.csv`.
+
+```powershell
+.venv\Scripts\python.exe dang_segmentation\train.py --epochs 40 --batch-size 4
+```
+
+Trên máy này PyTorch dùng GPU CUDA nếu khả dụng. Encoder mặc định tải ImageNet weights nếu chưa có cache. Checkpoint được chọn theo Dice lớp bệnh trên validation; lưu `best.pt` và `history.json` trong `dang_segmentation/artifacts/`.
+
+Thử nghiệm trên mask chờ duyệt (chỉ để kiểm tra code):
+
+```powershell
+.venv\Scripts\python.exe dang_segmentation\train.py --allow-pending-review --epochs 5 --output-dir dang_segmentation\artifacts\pilot_unreviewed
+```
+
+Validation pilot hiện chỉ có 4 ảnh (một ảnh/lớp), vì vậy Dice có thể dao động mạnh. Không tinh chỉnh liên tục dựa trên tập test.
+
+## Đánh giá và ảnh minh họa
+
+Chỉ chạy test sau khi chốt checkpoint dựa trên validation:
+
+```powershell
+.venv\Scripts\python.exe dang_segmentation\evaluate.py --checkpoint dang_segmentation\artifacts\best.pt --split test
+```
+
+Kết quả có `metrics.json`, metric từng lớp dạng CSV và ảnh gốc/ground truth/prediction/overlay trong thư mục `evaluation_test/`. Dice, IoU, precision và recall của lớp bệnh được ghi riêng.
+
+## Interface cho Ánh và Đăng
+
+```python
+from dang_segmentation.inference import SegmentationPredictor
+
+segmenter = SegmentationPredictor("dang_segmentation/artifacts/best.pt")
+mask = segmenter.predict_mask("leaf.jpg")  # uint8 H×W, labels 0/1/2
+```
+
+`segmenter` cũng callable với ảnh PIL RGB để dùng tại điểm tích hợp classification. Mask trả về cùng kích thước ảnh gốc. Lớp 1 là lá chính đã thấy; các lá nền/không chắc chắn để nền lớp 0.
+
+## Giới hạn hiện tại
+
+Chỉ có 40 cặp ảnh-mask pilot. Một số ảnh có lá chồng lấp hoặc màu nền gần giống lá chính; model không thể khôi phục quy tắc target leaf nếu ground truth chưa gán nhất quán. 9 ảnh được báo cáo có tổn thương bị cắt ở mép mask, tổng 2.783 pixel; cần rà overlay, nhất là ID `98dddaa00c9e` và `18e28174dd18`.

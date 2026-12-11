@@ -6,7 +6,7 @@ Project đồ án dùng Deep Learning để phân loại ảnh lá ngô thành b
 
 - Cường đã bàn giao 4.184 ảnh classification, các file split và DataLoader. Thư mục dữ liệu không nằm trong repository; cần nhận riêng và đặt cạnh thư mục project hoặc truyền đường dẫn bằng `--data-root`.
 - Đăng đã huấn luyện CNN baseline và EfficientNet-B0. EfficientNet-B0 đang có kết quả tốt hơn trên split test: Accuracy 97,61%, Macro F1 97,14%. Hai checkpoint và báo cáo metric đang được lưu tại máy chạy; Git chỉ quản lý mã nguồn.
-- Linh chưa bàn giao mô hình segmentation. Pilot hiện có 40 cặp ảnh-mask và còn chờ duyệt chất lượng nhãn.
+- Linh đang làm module segmentation U-Net/ResNet34. Pilot có 40 cặp ảnh-mask, còn chờ duyệt và cần rà theo quy tắc chỉ phân đoạn lá chính.
 - Ánh chưa bàn giao giao diện Streamlit.
 
 ## Cấu trúc mã nguồn
@@ -14,14 +14,21 @@ Project đồ án dùng Deep Learning để phân loại ảnh lá ngô thành b
 ```text
 .
 ├── README.md
-└── dang_classification/
-    ├── Classification_Training.ipynb
+├── dang_classification/
+│   ├── Classification_Training.ipynb
+│   ├── train.py
+│   ├── evaluate.py
+│   ├── models.py
+│   ├── inference.py
+│   ├── test_classifier.py
+│   └── requirements.txt
+└── dang_segmentation/
+    ├── models.py
+    ├── data.py
     ├── train.py
     ├── evaluate.py
-    ├── models.py
     ├── inference.py
-    ├── test_classifier.py
-    └── requirements.txt
+    └── ANNOTATION_GUIDELINE_LINH.md
 ```
 
 Các file checkpoint được tạo trong `dang_classification/artifacts/` sau khi huấn luyện. Dataset và `.venv` không đưa lên GitHub.
@@ -83,9 +90,11 @@ result = classifier.predict("leaf.jpg")
 
 ## Việc tiếp theo của nhóm
 
-1. **Linh:** rà soát/duyệt mask pilot với Cường; xây U-Net, train, đánh giá Dice/IoU và bàn giao hàm inference trả mask 0/1/2.
+1. **Linh:** cùng Cường duyệt/sửa mask theo quy tắc lá chính, cập nhật trạng thái trong manifest, sau đó train U-Net và bàn giao Dice/IoU cùng hàm inference trả mask 0/1/2.
 2. **Ánh:** dựng Streamlit để tải ảnh, hiển thị nhãn/confidence và kết quả segmentation sau khi API hai mô hình ổn định.
 3. **Đăng:** nối hai hàm inference, kiểm thử luồng tích hợp và cập nhật báo cáo/slide.
 4. **Cường:** cung cấp dataset qua kênh lưu trữ phù hợp, hoàn thiện duyệt mask và guideline annotation.
+
+Module U-Net, huấn luyện, đánh giá, inference và quy tắc chỉ lấy lá chính nằm trong `dang_segmentation/`; xem [hướng dẫn segmentation](dang_segmentation/README.md). Mặc định script chỉ huấn luyện trên mask đã duyệt, vì các mask pilot hiện đang chờ review.
 
 Một số ảnh segmentation bệnh thuộc validation của classification. Khi đánh giá pipeline tích hợp cần dùng tập đánh giá độc lập với dữ liệu huấn luyện của cả hai mô hình. Mask pilot còn chờ duyệt nên kết quả segmentation chưa được xem là kết quả cuối.
