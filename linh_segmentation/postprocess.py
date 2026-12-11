@@ -13,9 +13,19 @@ try:
 except ImportError:
     cv2 = None
 
-DEFAULT_ALPHA_THRESH: int = 80
+DEFAULT_ALPHA_THRESH: int = 100
 _REMBG_SESSIONS: Dict[str, object] = {}
 _REMBG_LOCK = threading.Lock()
+
+
+def is_rembg_available() -> bool:
+    """Kiểm tra môi trường hiện tại đã cài sẵn `rembg` và `onnxruntime` chưa."""
+    try:
+        import onnxruntime  # noqa: F401
+        import rembg  # noqa: F401
+        return True
+    except ImportError:
+        return False
 
 
 def _get_rembg_session(model_name: str):
@@ -51,7 +61,7 @@ def extract_foreground_mask(
 
     h, w = fg.shape[:2]
     eff_dilate = (
-        max(3, min(8, int(round(0.01 * min(h, w)))))
+        max(1, min(3, int(round(0.003 * min(h, w)))))
         if dilate_px is None
         else int(dilate_px)
     )
@@ -62,13 +72,36 @@ def extract_foreground_mask(
     return fg > 0
 
 
+def _is_full_frame_leaf_closeup(arr: np.ndarray, mask: np.ndarray) -> bool:
+    """Chỉ trả True khi lá thực sự phủ kín toàn khung (4 cạnh đều xanh lá, không có trời sáng hay bàn tay)."""
+    leaf_ratio = float((mask >= 1).mean())
+    if leaf_ratio < 0.85:
+        return False
+
+    edges = (arr[0, :, :], arr[-1, :, :], arr[:, 0, :], arr[:, -1, :])
+    edge_green_ratios = []
+    for edge in edges:
+        r = edge[:, 0].astype(np.int32)
+        g = edge[:, 1].astype(np.int32)
+        b = edge[:, 2].astype(np.int32)
+        # Có vùng trời sáng/trắng ở viền -> chắc chắn là ảnh ngoài đồng, không phải cận cảnh kín lá
+        bright_sky = ((r >= 200) & (g >= 200) & (b >= 190)).mean()
+        if float(bright_sky) >= 0.08:
+            return False
+        green_ratio = float(((g >= r) & (g > b) & (g >= 40)).mean())
+        edge_green_ratios.append(green_ratio)
+
+    # Cả 4 cạnh viền đều phải chủ yếu là màu lá xanh (loại ca bàn tay cầm lá ở cạnh dưới)
+    return min(edge_green_ratios) >= 0.70 and float(np.mean(edge_green_ratios)) >= 0.82
+
+
 def apply_foreground_filter(
     rgb: Image.Image,
     mask: np.ndarray,
     model_name: str = "isnet-general-use",
     alpha_thresh: int = DEFAULT_ALPHA_THRESH,
     dilate_px: Optional[int] = None,
-    min_keep_leaf_ratio: float = 0.35,
+    min_keep_leaf_ratio: float = 0.20,
 ) -> np.ndarray:
     """Áp rembg cho ảnh ngoài đồng; bỏ qua ảnh nền đen và ảnh chụp cận cảnh kín khung."""
     leaf = mask >= 1
@@ -86,16 +119,8 @@ def apply_foreground_filter(
     if float(is_black.mean()) >= 0.08 and float(border_black.mean()) >= 0.20:
         return mask
 
-    # Khóa 2: Ảnh chụp cận cảnh kín lá -> bỏ qua rembg
-    healthy_ratio = float((mask == 1).mean())
-    border_rgb = np.concatenate([
-        arr[0, :, :], arr[-1, :, :], arr[:, 0, :], arr[:, -1, :]
-    ], axis=0)
-    r = border_rgb[:, 0].astype(int)
-    g = border_rgb[:, 1].astype(int)
-    b = border_rgb[:, 2].astype(int)
-    border_green_ratio = float(((g >= r) & (g > b) & (g >= 40)).mean())
-    if healthy_ratio >= 0.70 or (border_green_ratio >= 0.75 and healthy_ratio >= 0.45):
+    # Khóa 2: Chỉ bỏ qua rembg khi thực sự là ảnh cận cảnh lá phủ kín 4 cạnh (không lẫn nền đồng/tay/trời)
+    if _is_full_frame_leaf_closeup(arr, mask):
         return mask
 
     fg_mask = extract_foreground_mask(

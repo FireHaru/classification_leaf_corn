@@ -122,12 +122,16 @@ class CornLeafSegmenter:
         isolate_main_leaf: bool = True,
         merge_diseases_on_call: bool = False,
         use_tta: bool = False,
+        disease_threshold: Optional[float] = None,
+        alpha_thresh: int = DEFAULT_ALPHA_THRESH,
     ):
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self.filter_background_noise = filter_background_noise
         self.isolate_main_leaf = isolate_main_leaf
         self.merge_diseases_on_call = merge_diseases_on_call
         self.use_tta = use_tta
+        self.disease_threshold = None if disease_threshold is None else float(disease_threshold)
+        self.alpha_thresh = int(alpha_thresh)
         saved = torch.load(checkpoint, map_location=self.device, weights_only=False)
 
         saved_classes = tuple(saved.get("class_names", CLASS_NAMES))
@@ -173,9 +177,10 @@ class CornLeafSegmenter:
         probs_t = _predict_batch_probs(self.model, x, use_tta=tta_flag)
 
         if merge_diseases and self.num_classes > 3:
-            probs_t = torch.cat(
-                [probs_t[:, :2], probs_t[:, 2:].sum(dim=1, keepdim=True)], dim=1
-            )
+            # Phép cộng xác suất biên chính xác P(bệnh) = P(Rust) + P(GLS) + P(Blight)
+            # (giữ nguyên các pixel bệnh dù mô hình 5 lớp chia xác suất giữa nhiều loại bệnh)
+            disease_prob = probs_t[:, 2:].sum(dim=1, keepdim=True)
+            probs_t = torch.cat([probs_t[:, :2], disease_prob], dim=1)
 
         if probs_t.shape[-2:] != (orig_h, orig_w):
             probs_t = F.interpolate(
@@ -185,11 +190,21 @@ class CornLeafSegmenter:
         probs_full = probs_t[0].cpu().numpy()
         mask_full = probs_full.argmax(axis=0).astype(np.uint8)
 
+        if self.disease_threshold is not None:
+            dis_pixels = mask_full >= 2
+            if np.any(dis_pixels):
+                win_prob = np.take_along_axis(probs_full, mask_full[None, :, :], axis=0)[0]
+                weak_dis = dis_pixels & (win_prob < self.disease_threshold)
+                if np.any(weak_dis):
+                    fallback = np.where(probs_full[1] >= probs_full[0], 1, 0).astype(np.uint8)
+                    mask_full[weak_dis] = fallback[weak_dis]
+
         mask_full = postprocess_segmentation_mask(
             rgb=rgb,
             mask=mask_full,
             isolate_main_leaf=self.isolate_main_leaf,
             filter_background_noise=self.filter_background_noise,
+            alpha_thresh=self.alpha_thresh,
         )
         return mask_full, probs_full
 
