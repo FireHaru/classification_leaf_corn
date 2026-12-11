@@ -10,7 +10,7 @@ from PIL import Image
 from data import make_loader, resolve_data_root
 from models import build_model
 from train import metrics_from_confusion
-from inference import make_overlay
+from inference import colorize_mask, make_overlay
 
 
 def main():
@@ -53,6 +53,8 @@ def main():
                     image.save(vis_dir / f"{stem}_image.png")
                     truth_img.save(vis_dir / f"{stem}_ground_truth.png")
                     pred_img.save(vis_dir / f"{stem}_prediction.png")
+                    colorize_mask(truth_img).save(vis_dir / f"{stem}_ground_truth_color.png")
+                    colorize_mask(pred_img).save(vis_dir / f"{stem}_prediction_color.png")
                     make_overlay(image, pred_img).save(vis_dir / f"{stem}_overlay.png")
                 sample_index += 1
     metrics = metrics_from_confusion(confusion.to(torch.float64))

@@ -6,7 +6,7 @@ Project đồ án dùng Deep Learning để phân loại ảnh lá ngô thành b
 
 - Cường đã bàn giao 4.184 ảnh classification, các file split và DataLoader. Thư mục dữ liệu không nằm trong repository; cần nhận riêng và đặt cạnh thư mục project hoặc truyền đường dẫn bằng `--data-root`.
 - Đăng đã huấn luyện CNN baseline và EfficientNet-B0. EfficientNet-B0 đang có kết quả tốt hơn trên split test: Accuracy 97,61%, Macro F1 97,14%. Hai checkpoint và báo cáo metric đang được lưu tại máy chạy; Git chỉ quản lý mã nguồn.
-- Linh đang làm module segmentation U-Net/ResNet34. Pilot có 40 cặp ảnh-mask, còn chờ duyệt và cần rà theo quy tắc chỉ phân đoạn lá chính.
+- Linh đã có module U-Net/ResNet34 và notebook huấn luyện. Người dùng xác nhận mask pilot ổn; trong workspace này 40 hàng manifest đã được đánh dấu `approved` theo quy tắc lá chính.
 - Ánh chưa bàn giao giao diện Streamlit.
 
 ## Cấu trúc mã nguồn
@@ -34,6 +34,8 @@ Project đồ án dùng Deep Learning để phân loại ảnh lá ngô thành b
 ```
 
 Các file checkpoint được tạo trong `dang_classification/artifacts/` sau khi huấn luyện. Dataset và `.venv` không đưa lên GitHub.
+
+Segmentation đã train 40 epoch, chọn checkpoint epoch 18 theo validation disease Dice 0,719. Trên test pilot 8 ảnh: disease Dice 0,681, IoU 0,516, Precision 0,622, Recall 0,753. Do test chỉ có 8 ảnh, đây là kết quả pilot với độ dao động cao. Checkpoint và ảnh dự đoán nằm cục bộ trong `dang_segmentation/artifacts/`, không được commit lên GitHub.
 
 ## Môi trường Windows và GPU
 
@@ -97,6 +99,6 @@ result = classifier.predict("leaf.jpg")
 3. **Đăng:** nối hai hàm inference, kiểm thử luồng tích hợp và cập nhật báo cáo/slide.
 4. **Cường:** cung cấp dataset qua kênh lưu trữ phù hợp, hoàn thiện duyệt mask và guideline annotation.
 
-Module U-Net, notebook Jupyter, đánh giá, inference, file thử ảnh thật và quy tắc chỉ lấy lá chính nằm trong `dang_segmentation/`; xem [hướng dẫn segmentation](dang_segmentation/README.md). Mặc định chỉ train trên mask đã duyệt; pilot hiện còn chờ review.
+Module U-Net, notebook Jupyter, đánh giá, inference, file thử ảnh thật và quy tắc chỉ lấy lá chính nằm trong `dang_segmentation/`; xem [hướng dẫn segmentation](dang_segmentation/README.md). Nếu dùng bản manifest gốc của Cường, cần rà mask và chuyển các hàng đã duyệt sang `approved` trước khi train.
 
 Một số ảnh segmentation bệnh thuộc validation của classification. Khi đánh giá pipeline tích hợp cần dùng tập đánh giá độc lập với dữ liệu huấn luyện của cả hai mô hình. Mask pilot còn chờ duyệt nên kết quả segmentation chưa được xem là kết quả cuối.

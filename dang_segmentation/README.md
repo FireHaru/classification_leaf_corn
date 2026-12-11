@@ -6,7 +6,7 @@ Notebook đầy đủ từ rà dữ liệu, huấn luyện đến thử ảnh th
 
 ## Trước khi train
 
-Đọc [quy tắc rà soát mask](ANNOTATION_GUIDELINE_LINH.md). 40 mask hiện ở trạng thái `pending_peer_review`, và quy tắc mới là chỉ lấy lá chính. Vì vậy chương trình mặc định chỉ nhận các hàng đã duyệt trong manifest. Khi hoàn tất rà, cập nhật `review_status` của những mask đạt yêu cầu thành `approved`.
+Đọc [quy tắc rà soát mask](ANNOTATION_GUIDELINE_LINH.md). Bộ handoff gốc đặt 40 mask ở trạng thái `pending_peer_review`; workspace hiện tại đã được người dùng xác nhận mask ổn và đánh dấu `approved`. Nếu bạn dùng bản handoff chưa cập nhật, chương trình mặc định chỉ nhận các hàng đã duyệt trong manifest. Sau khi rà xong, cập nhật `review_status` của các mask đạt yêu cầu thành `approved`.
 
 Để thử pipeline trên mask chưa duyệt, phải ghi rõ đây là pilot bằng `--allow-pending-review`; không dùng kết quả đó làm metric chính thức.
 
@@ -27,6 +27,8 @@ Thử nghiệm trên mask chờ duyệt (chỉ để kiểm tra code):
 ```
 
 Validation pilot hiện chỉ có 4 ảnh (một ảnh/lớp), vì vậy Dice có thể dao động mạnh. Không tinh chỉnh liên tục dựa trên tập test.
+
+Kết quả chạy hiện có: checkpoint tốt nhất ở epoch 18, validation disease Dice 0,719. Trên test 8 ảnh, disease Dice 0,681, IoU 0,516, Precision 0,622 và Recall 0,753. Xem `artifacts/evaluation_test/metrics.json`; đây là pilot nhỏ, không nên khái quát sang ảnh ngoài miền.
 
 ## Đánh giá và ảnh minh họa
 
@@ -55,7 +57,7 @@ Sau khi huấn luyện và có `artifacts/best.pt`, chạy file test ảnh thậ
 .venv\Scripts\python.exe dang_segmentation\test_segmenter.py
 ```
 
-Chọn ảnh bên ngoài tập dữ liệu trong hộp thoại. Script lưu mask grayscale và overlay vào `dang_segmentation/artifacts/real_image_predictions/`. Có thể truyền `--image "D:\duong-dan\anh-la-ngo.jpg"` để bỏ qua hộp thoại. Cần kiểm tra overlay thủ công trước khi dùng kết quả demo.
+Chọn ảnh bên ngoài tập dữ liệu trong hộp thoại. Script lưu mask nhãn gốc (grayscale), mask màu (đen=nền, xanh=lá chính, đỏ=vùng bệnh), overlay và ảnh so sánh vào `dang_segmentation/artifacts/real_image_predictions/`. Có thể truyền `--image "D:\duong-dan\anh-la-ngo.jpg"` để bỏ qua hộp thoại. Cần kiểm tra overlay thủ công trước khi dùng kết quả demo.
 
 ## Giới hạn hiện tại
 

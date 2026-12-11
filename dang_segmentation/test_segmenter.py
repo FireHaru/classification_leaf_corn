@@ -5,7 +5,7 @@ import sys
 
 from PIL import Image
 
-from inference import SegmentationPredictor, make_overlay
+from inference import SegmentationPredictor, colorize_mask, make_overlay
 
 
 HERE = Path(__file__).resolve().parent
@@ -45,18 +45,21 @@ def main():
         image = source.convert("RGB")
     mask = predictor.predict_mask(image)
     mask_image = Image.fromarray(mask, mode="L")
+    color_mask = colorize_mask(mask)
     overlay = make_overlay(image, mask)
     output = args.output_dir or args.checkpoint.parent / "real_image_predictions"
     output.mkdir(parents=True, exist_ok=True)
     stem = image_path.stem
     mask_path = output / f"{stem}_mask.png"
+    color_mask_path = output / f"{stem}_mask_color.png"
     overlay_path = output / f"{stem}_overlay.png"
     preview_path = output / f"{stem}_comparison.png"
     mask_image.save(mask_path)
+    color_mask.save(color_mask_path)
     overlay.save(overlay_path)
     comparison = Image.new("RGB", (image.width * 3, image.height), "white")
     comparison.paste(image, (0, 0)); comparison.paste(overlay, (image.width, 0))
-    comparison.paste(mask_image.convert("RGB"), (image.width * 2, 0))
+    comparison.paste(color_mask, (image.width * 2, 0))
     comparison.save(preview_path)
 
     leaf_pixels = int(((mask == 1) | (mask == 2)).sum())
@@ -66,6 +69,7 @@ def main():
     print(f"Ảnh: {image_path}")
     print(f"Tỷ lệ pixel dự đoán vùng bệnh trên lá chính: {ratio:.2%}")
     print(f"Mask (0 nền, 1 lá chính, 2 vùng bệnh): {mask_path}")
+    print(f"Mask màu (đen=nền, xanh=lá chính, đỏ=vùng bệnh): {color_mask_path}")
     print(f"Overlay: {overlay_path}")
     print(f"Ảnh so sánh (gốc | overlay | mask): {preview_path}")
     print("Tỷ lệ pixel không đồng nghĩa với mức độ nghiêm trọng sinh học; hãy kiểm tra overlay.")

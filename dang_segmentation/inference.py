@@ -53,3 +53,12 @@ def make_overlay(image, mask, alpha=0.45):
     selected = mask > 0
     base[selected] = (1 - alpha) * base[selected] + alpha * colors[selected]
     return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8), mode="RGB")
+
+
+def colorize_mask(mask):
+    """Render class IDs as visible colors: background black, leaf green, disease red."""
+    mask = np.asarray(mask, dtype=np.uint8)
+    if not np.isin(np.unique(mask), (0, 1, 2)).all():
+        raise ValueError("Mask values must be 0, 1, or 2")
+    palette = np.asarray(((20, 20, 20), (50, 205, 80), (245, 55, 45)), dtype=np.uint8)
+    return Image.fromarray(palette[mask], mode="RGB")
