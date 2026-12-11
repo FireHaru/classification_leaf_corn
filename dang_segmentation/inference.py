@@ -25,8 +25,8 @@ class SegmentationPredictor:
         self.model.load_state_dict(saved["state_dict"])
         self.model.eval()
 
-    def predict_mask(self, image):
-        """Accept a path or PIL image and return an H×W uint8 NumPy class map."""
+    def predict_mask(self, image, main_leaf_polygon=None, disease_threshold=0.40):
+        """Return an H×W class map; optionally detect disease by probability within a selected leaf polygon."""
         if isinstance(image, (str, Path)):
             with Image.open(image) as f:
                 image = f.convert("RGB")
@@ -38,7 +38,22 @@ class SegmentationPredictor:
         resized = image.resize((IMAGE_SIZE, IMAGE_SIZE), Image.Resampling.BILINEAR)
         tensor = TF.normalize(TF.to_tensor(resized), MEAN, STD).unsqueeze(0).to(self.device)
         with torch.inference_mode():
-            mask = self.model(tensor).argmax(1)[0].to(torch.uint8).cpu().numpy()
+            probabilities = self.model(tensor).softmax(1)[0]
+        if main_leaf_polygon is not None:
+            if not 0.0 < disease_threshold < 1.0:
+                raise ValueError("disease_threshold must be between 0 and 1")
+            disease_prob = probabilities[2].float().cpu().numpy()
+            disease_prob = Image.fromarray(disease_prob, mode="F").resize(original_size, Image.Resampling.BILINEAR)
+            disease_prob = np.asarray(disease_prob, dtype=np.float32)
+            roi = Image.new("L", original_size, 0)
+            from PIL import ImageDraw
+            ImageDraw.Draw(roi).polygon(main_leaf_polygon, fill=1)
+            inside = np.asarray(roi, dtype=bool)
+            mask = np.zeros((image.height, image.width), dtype=np.uint8)
+            mask[inside] = 1
+            mask[inside & (disease_prob >= disease_threshold)] = 2
+            return mask
+        mask = probabilities.argmax(0).to(torch.uint8).cpu().numpy()
         mask = Image.fromarray(mask, mode="L").resize(original_size, Image.Resampling.NEAREST)
         return np.asarray(mask, dtype=np.uint8)
 
@@ -53,17 +68,16 @@ def make_overlay(image, mask, alpha=0.45):
         raise ValueError("Mask and image dimensions differ")
     base = np.asarray(image, dtype=np.float32)
     colors = np.zeros((*mask.shape, 3), dtype=np.float32)
-    colors[mask == 1] = (40, 190, 70)
     colors[mask == 2] = (240, 45, 35)
-    selected = mask > 0
+    selected = mask == 2
     base[selected] = (1 - alpha) * base[selected] + alpha * colors[selected]
     return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8), mode="RGB")
 
 
 def colorize_mask(mask):
-    """Render class IDs as visible colors: background black, leaf green, disease red."""
+    """Render disease in red; keep background and healthy leaf black."""
     mask = np.asarray(mask, dtype=np.uint8)
     if not np.isin(np.unique(mask), (0, 1, 2)).all():
         raise ValueError("Mask values must be 0, 1, or 2")
-    palette = np.asarray(((20, 20, 20), (50, 205, 80), (245, 55, 45)), dtype=np.uint8)
+    palette = np.asarray(((12, 12, 12), (12, 12, 12), (245, 55, 45)), dtype=np.uint8)
     return Image.fromarray(palette[mask], mode="RGB")

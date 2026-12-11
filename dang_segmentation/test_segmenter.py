@@ -91,6 +91,8 @@ def main():
                         help="Save raw automatic predictions without manually clipping to the main leaf")
     parser.add_argument("--contrast", type=float, default=1.05,
                         help="Input contrast factor (default 1.05; use 1.0 for original contrast)")
+    parser.add_argument("--disease-threshold", type=float, default=0.40,
+                        help="Disease probability cutoff inside the selected main-leaf polygon (lower catches more, may add false positives)")
     args = parser.parse_args()
     image_path = args.image or choose_image()
     if image_path is None:
@@ -102,8 +104,6 @@ def main():
     predictor = SegmentationPredictor(args.checkpoint, contrast=args.contrast)
     with Image.open(image_path) as source:
         image = source.convert("RGB")
-    raw_mask = predictor.predict_mask(image)
-    mask = raw_mask.copy()
     if args.polygon_json:
         polygon = json.loads(args.polygon_json.read_text(encoding="utf-8"))
         if len(polygon) < 3 or any(len(point) != 2 for point in polygon):
@@ -111,9 +111,12 @@ def main():
     else:
         polygon = None if args.no_primary_leaf_selection else select_primary_leaf_polygon(image)
     if polygon:
-        roi = Image.new("L", image.size, 0)
-        ImageDraw.Draw(roi).polygon(polygon, fill=1)
-        mask[np.asarray(roi) == 0] = 0
+        raw_mask = predictor.predict_mask(image)
+        mask = predictor.predict_mask(image, main_leaf_polygon=polygon,
+                                      disease_threshold=args.disease_threshold)
+    else:
+        raw_mask = predictor.predict_mask(image)
+        mask = raw_mask.copy()
     mask_image = Image.fromarray(mask, mode="L")
     color_mask = colorize_mask(mask)
     overlay = make_overlay(image, mask)
@@ -138,12 +141,12 @@ def main():
     disease_pixels = int((mask == 2).sum())
     ratio = disease_pixels / leaf_pixels if leaf_pixels else 0.0
     print(f"Thiết bị: {predictor.device}")
-    print(f"Tương phản đầu vào: {predictor.contrast:.2f}x")
+    print(f"Tương phản đầu vào: {predictor.contrast:.2f}x | ngưỡng bệnh: {args.disease_threshold:.2f}")
     print(f"Ảnh: {image_path}")
     print(f"Tỷ lệ pixel dự đoán vùng bệnh trên lá chính: {ratio:.2%}")
     print(f"Mask (0 nền, 1 lá chính, 2 vùng bệnh): {mask_path}")
     print(f"Mask tự động chưa lọc: {raw_mask_path}")
-    print(f"Mask màu (đen=nền, xanh=lá chính, đỏ=vùng bệnh): {color_mask_path}")
+    print(f"Mask màu (đỏ=vùng bệnh, đen=các vùng còn lại): {color_mask_path}")
     print(f"Overlay: {overlay_path}")
     print(f"Ảnh so sánh (gốc | overlay | mask): {preview_path}")
     print("Tỷ lệ pixel không đồng nghĩa với mức độ nghiêm trọng sinh học; hãy kiểm tra overlay.")
