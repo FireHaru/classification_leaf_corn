@@ -35,7 +35,7 @@ Project đồ án dùng Deep Learning để phân loại ảnh lá ngô thành b
 
 Các file checkpoint được tạo trong `dang_classification/artifacts/` sau khi huấn luyện. Dataset và `.venv` không đưa lên GitHub.
 
-Segmentation đã train 40 epoch, chọn checkpoint epoch 18 theo validation disease Dice 0,719. Trên test pilot 8 ảnh: disease Dice 0,681, IoU 0,516, Precision 0,622, Recall 0,753. Do test chỉ có 8 ảnh, đây là kết quả pilot với độ dao động cao. Checkpoint và ảnh dự đoán nằm cục bộ trong `dang_segmentation/artifacts/`, không được commit lên GitHub.
+Segmentation đã train 40 epoch, chọn checkpoint epoch 18 theo validation disease Dice 0,718 với đầu vào tương phản 1,05x. Trên test pilot 8 ảnh: disease Dice 0,678, IoU 0,513, Precision 0,611, Recall 0,762. Do test chỉ có 8 ảnh, đây là kết quả pilot với độ dao động cao. Checkpoint và ảnh dự đoán nằm cục bộ trong `dang_segmentation/artifacts/`, không được commit lên GitHub.
 
 ## Môi trường Windows và GPU
 

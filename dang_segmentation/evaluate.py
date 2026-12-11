@@ -21,6 +21,8 @@ def main():
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--visualizations", type=int, default=8)
+    parser.add_argument("--contrast", type=float, default=1.05,
+                        help="PIL contrast factor on model input; default 1.05 is a mild increase")
     args = parser.parse_args()
     root = resolve_data_root(args.data_root)
     out = args.output_dir or args.checkpoint.parent / f"evaluation_{args.split}"
@@ -30,7 +32,7 @@ def main():
     saved = torch.load(args.checkpoint, map_location=device, weights_only=False)
     model = build_model(pretrained=False).to(device)
     model.load_state_dict(saved["state_dict"]); model.eval()
-    loader = make_loader(root, args.split, args.batch_size, augment=False)
+    loader = make_loader(root, args.split, args.batch_size, augment=False, contrast=args.contrast)
     confusion = torch.zeros((3, 3), dtype=torch.int64)
     sample_index = 0
     with torch.inference_mode():
@@ -60,7 +62,7 @@ def main():
     metrics = metrics_from_confusion(confusion.to(torch.float64))
     metrics.update({"split": args.split, "n_images": len(loader.dataset),
                     "class_names": ["background", "target_leaf", "diseased_region"],
-                    "checkpoint_epoch": saved.get("epoch"),
+                    "checkpoint_epoch": saved.get("epoch"), "input_contrast_factor": args.contrast,
                     "review_statuses": sorted({r.get("review_status", "missing") for r in loader.dataset.rows})})
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     with (out / "metrics_by_class.csv").open("w", newline="", encoding="utf-8-sig") as f:

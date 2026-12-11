@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from PIL import Image
+from PIL import Image, ImageEnhance
 from torchvision.transforms import functional as TF
 
 from data import IMAGE_SIZE, MEAN, STD
@@ -12,8 +12,11 @@ from models import build_model
 
 class SegmentationPredictor:
     """Load a checkpoint and return a 0/1/2 class map at source image size."""
-    def __init__(self, checkpoint, device=None):
+    def __init__(self, checkpoint, device=None, contrast=1.05):
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+        if contrast <= 0:
+            raise ValueError("contrast must be positive")
+        self.contrast = float(contrast)
         saved = torch.load(checkpoint, map_location=self.device, weights_only=False)
         expected = ("background", "target_leaf", "diseased_region")
         if tuple(saved.get("class_names", ())) != expected:
@@ -30,6 +33,8 @@ class SegmentationPredictor:
         else:
             image = image.convert("RGB")
         original_size = image.size
+        if self.contrast != 1.0:
+            image = ImageEnhance.Contrast(image).enhance(self.contrast)
         resized = image.resize((IMAGE_SIZE, IMAGE_SIZE), Image.Resampling.BILINEAR)
         tensor = TF.normalize(TF.to_tensor(resized), MEAN, STD).unsqueeze(0).to(self.device)
         with torch.inference_mode():

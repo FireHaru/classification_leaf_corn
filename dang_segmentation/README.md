@@ -28,7 +28,7 @@ Thử nghiệm trên mask chờ duyệt (chỉ để kiểm tra code):
 
 Validation pilot hiện chỉ có 4 ảnh (một ảnh/lớp), vì vậy Dice có thể dao động mạnh. Không tinh chỉnh liên tục dựa trên tập test.
 
-Kết quả chạy hiện có: checkpoint tốt nhất ở epoch 18, validation disease Dice 0,719. Trên test 8 ảnh, disease Dice 0,681, IoU 0,516, Precision 0,622 và Recall 0,753. Xem `artifacts/evaluation_test/metrics.json`; đây là pilot nhỏ, không nên khái quát sang ảnh ngoài miền.
+Kết quả chạy hiện có: checkpoint tốt nhất ở epoch 18. Với tương phản đầu vào 1,05x, validation disease Dice 0,718; trên test 8 ảnh, disease Dice 0,678, IoU 0,513, Precision 0,611 và Recall 0,762. Xem `artifacts/evaluation_test/metrics.json`; đây là pilot nhỏ, không nên khái quát sang ảnh ngoài miền. Mức 1,05x được chọn theo validation để tăng nhẹ Recall mà giữ Dice gần mức xử lý gốc; trên tập nhỏ không đảm bảo cải thiện cho mọi ảnh.
 
 ## Đánh giá và ảnh minh họa
 
@@ -57,7 +57,7 @@ Sau khi huấn luyện và có `artifacts/best.pt`, chạy file test ảnh thậ
 .venv\Scripts\python.exe dang_segmentation\test_segmenter.py
 ```
 
-Sau khi chọn ảnh, cửa sổ sẽ yêu cầu bấm quanh viền **lá chính** để lọc các lá/nền khác: bấm chuột trái để thêm điểm, `Backspace` để lùi điểm, `Enter` để áp dụng, `Esc` để bỏ qua. Đây là bước tương tác cần thiết khi ảnh có nhiều lá chồng lấp vì pilot 40 ảnh chưa thể tự chọn đúng lá chính cho mọi ảnh. Có thể dùng `--polygon-json` với JSON tọa độ pixel để lặp lại lựa chọn. Script lưu mask nhãn gốc (grayscale), mask màu (đen=nền, xanh=lá chính, đỏ=vùng bệnh), mask tự động chưa lọc, overlay và ảnh so sánh vào `dang_segmentation/artifacts/real_image_predictions/`. Có thể truyền `--image "D:\duong-dan\anh-la-ngo.jpg"` để bỏ qua hộp thoại chọn file. Dùng `--no-primary-leaf-selection` để bỏ qua cả bước khoanh lá.
+Sau khi chọn ảnh, cửa sổ sẽ yêu cầu bấm quanh viền **lá chính** để lọc các lá/nền khác: bấm chuột trái để thêm điểm, `Backspace` để lùi điểm, `Enter` để áp dụng, `Esc` để bỏ qua. Đây là bước tương tác cần thiết khi ảnh có nhiều lá chồng lấp vì pilot 40 ảnh chưa thể tự chọn đúng lá chính cho mọi ảnh. Mặc định đầu vào model được tăng tương phản nhẹ 1,05x. Dùng `--contrast 1.0` cho tương phản gốc hoặc `--contrast 1.10` để tăng độ nhạy hơn, có thể đổi lại một phần precision lấy recall. Có thể dùng `--polygon-json` với JSON tọa độ pixel để lặp lại lựa chọn. Script lưu mask nhãn gốc (grayscale), mask màu (đen=nền, xanh=lá chính, đỏ=vùng bệnh), mask tự động chưa lọc, overlay và ảnh so sánh vào `dang_segmentation/artifacts/real_image_predictions/`. Có thể truyền `--image "D:\duong-dan\anh-la-ngo.jpg"` để bỏ qua hộp thoại chọn file. Dùng `--no-primary-leaf-selection` để bỏ qua cả bước khoanh lá.
 
 ## Giới hạn hiện tại
 

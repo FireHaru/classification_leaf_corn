@@ -89,6 +89,8 @@ def main():
                         help="JSON containing main-leaf polygon points [[x,y], ...] in source-image pixels")
     parser.add_argument("--no-primary-leaf-selection", action="store_true",
                         help="Save raw automatic predictions without manually clipping to the main leaf")
+    parser.add_argument("--contrast", type=float, default=1.05,
+                        help="Input contrast factor (default 1.05; use 1.0 for original contrast)")
     args = parser.parse_args()
     image_path = args.image or choose_image()
     if image_path is None:
@@ -97,7 +99,7 @@ def main():
     if not args.checkpoint.is_file():
         parser.error(f"Chưa có checkpoint: {args.checkpoint}. Duyệt mask rồi chạy notebook huấn luyện trước.")
 
-    predictor = SegmentationPredictor(args.checkpoint)
+    predictor = SegmentationPredictor(args.checkpoint, contrast=args.contrast)
     with Image.open(image_path) as source:
         image = source.convert("RGB")
     raw_mask = predictor.predict_mask(image)
@@ -136,6 +138,7 @@ def main():
     disease_pixels = int((mask == 2).sum())
     ratio = disease_pixels / leaf_pixels if leaf_pixels else 0.0
     print(f"Thiết bị: {predictor.device}")
+    print(f"Tương phản đầu vào: {predictor.contrast:.2f}x")
     print(f"Ảnh: {image_path}")
     print(f"Tỷ lệ pixel dự đoán vùng bệnh trên lá chính: {ratio:.2%}")
     print(f"Mask (0 nền, 1 lá chính, 2 vùng bệnh): {mask_path}")
