@@ -57,7 +57,7 @@ Sau khi huấn luyện và có `artifacts/best.pt`, chạy file test ảnh thậ
 .venv\Scripts\python.exe dang_segmentation\test_segmenter.py
 ```
 
-Chọn ảnh bên ngoài tập dữ liệu trong hộp thoại. Script lưu mask nhãn gốc (grayscale), mask màu (đen=nền, xanh=lá chính, đỏ=vùng bệnh), overlay và ảnh so sánh vào `dang_segmentation/artifacts/real_image_predictions/`. Có thể truyền `--image "D:\duong-dan\anh-la-ngo.jpg"` để bỏ qua hộp thoại. Cần kiểm tra overlay thủ công trước khi dùng kết quả demo.
+Sau khi chọn ảnh, cửa sổ sẽ yêu cầu bấm quanh viền **lá chính** để lọc các lá/nền khác: bấm chuột trái để thêm điểm, `Backspace` để lùi điểm, `Enter` để áp dụng, `Esc` để bỏ qua. Đây là bước tương tác cần thiết khi ảnh có nhiều lá chồng lấp vì pilot 40 ảnh chưa thể tự chọn đúng lá chính cho mọi ảnh. Có thể dùng `--polygon-json` với JSON tọa độ pixel để lặp lại lựa chọn. Script lưu mask nhãn gốc (grayscale), mask màu (đen=nền, xanh=lá chính, đỏ=vùng bệnh), mask tự động chưa lọc, overlay và ảnh so sánh vào `dang_segmentation/artifacts/real_image_predictions/`. Có thể truyền `--image "D:\duong-dan\anh-la-ngo.jpg"` để bỏ qua hộp thoại chọn file. Dùng `--no-primary-leaf-selection` để bỏ qua cả bước khoanh lá.
 
 ## Giới hạn hiện tại
 
