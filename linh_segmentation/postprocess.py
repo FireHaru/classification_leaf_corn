@@ -87,7 +87,6 @@ def apply_foreground_filter(
         return mask
 
     # Khóa 2: Ảnh chụp cận cảnh kín lá -> bỏ qua rembg
-    # Yêu cầu healthy_ratio >= 0.45 đi kèm border_green_ratio >= 0.75 để tránh tắt oan rembg khi nền là bokeh xanh
     healthy_ratio = float((mask == 1).mean())
     border_rgb = np.concatenate([
         arr[0, :, :], arr[-1, :, :], arr[:, 0, :], arr[:, -1, :]
@@ -139,7 +138,6 @@ def filter_main_leaf(
     k = k if k % 2 == 1 else k + 1
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
 
-    # Cắt cầu nối mảnh giữa mép lá với rêu/cỏ nền
     opened = cv2.morphologyEx(leaf_bin, cv2.MORPH_OPEN, kernel, iterations=1)
     num_labels, comp_map, stats, centroids = cv2.connectedComponentsWithStats(
         opened, connectivity=8
@@ -153,7 +151,6 @@ def filter_main_leaf(
     if max_area < int(min_leaf_fraction * h * w):
         return np.zeros_like(arr)
 
-    # Ưu tiên mảng lá lớn và nằm gần vùng trung tâm khung hình
     best_idx = 1
     best_score = -1.0
     for i in range(1, num_labels):
@@ -171,7 +168,6 @@ def filter_main_leaf(
         if i == best_idx or area >= keep_secondary_ratio * best_area:
             keep_opened[comp_map == i] = 1
 
-    # Khôi phục đường biên gốc của riêng phiến lá được giữ
     restored_leaf = (cv2.dilate(keep_opened, kernel, iterations=1) & leaf_bin) > 0
 
     out = arr.copy()
@@ -193,12 +189,10 @@ def _should_keep_component(
     if area < min_area:
         return False
     if not has_healthy_leaf:
-        # Ảnh lá bệnh nặng toàn phần (không còn lá khỏe): giữ mảng bệnh lớn, chỉ lọc nhiễu nhỏ.
         return area >= min_standalone_area
     if border_pixels == 0:
         return True
     if area >= large_lesion_area and leaf_hits > 0:
-        # Vết bệnh lớn ở đầu/mép lá có thể tiếp giáp nền nhiều hơn lá khỏe: chỉ cần chạm lá khỏe là giữ.
         return True
     return (leaf_hits / border_pixels) >= min_leaf_contact
 
@@ -332,6 +326,42 @@ def _filter_lesions_numpy(
     return cleaned
 
 
+def remove_rim_only_lesion_halo(mask: np.ndarray, rim_px: Optional[int] = None) -> np.ndarray:
+    """Chỉ xóa các vệt nhiễu bệnh mảnh nằm hoàn toàn trên rìa ngoài phiến lá (không ăn vào trong).
+
+    Khác với việc gọt cứng toàn bộ mép lá (làm mất bệnh cháy đầu/mép lá), hàm này giữ nguyên 100%
+    các ổ bệnh thật ăn từ bên trong ra tới sát mép lá.
+    """
+    out = np.asarray(mask, dtype=np.uint8).copy()
+    if cv2 is None or not np.any(out >= 2) or not np.any(out >= 1):
+        return out
+
+    h, w = out.shape[:2]
+    r = max(1, min(3, int(round(0.004 * min(h, w))))) if rim_px is None else int(rim_px)
+    if r <= 0:
+        return out
+
+    leaf_bin = (out >= 1).astype(np.uint8)
+    erode_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r * 2 + 1, r * 2 + 1))
+    inner_leaf = cv2.erode(leaf_bin, erode_k, iterations=1)
+    if int(inner_leaf.sum()) == 0:
+        return out
+
+    diseased_bin = (out >= 2).astype(np.uint8)
+    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(diseased_bin, connectivity=8)
+    for comp_id in range(1, num_labels):
+        x = int(stats[comp_id, cv2.CC_STAT_LEFT])
+        y = int(stats[comp_id, cv2.CC_STAT_TOP])
+        bw = int(stats[comp_id, cv2.CC_STAT_WIDTH])
+        bh = int(stats[comp_id, cv2.CC_STAT_HEIGHT])
+        comp_roi = labels[y : y + bh, x : x + bw] == comp_id
+        inner_roi = inner_leaf[y : y + bh, x : x + bw] > 0
+        # Nếu cả cụm chỉ nằm gọn ở viền rìa ngoài (không chạm phần thịt lá bên trong) -> coi là nhiễu viền
+        if not np.any(comp_roi & inner_roi):
+            out[y : y + bh, x : x + bw][comp_roi] = 1
+    return out
+
+
 def postprocess_segmentation_mask(
     rgb: Image.Image,
     mask: np.ndarray,
@@ -352,50 +382,70 @@ def postprocess_segmentation_mask(
 
 
 def compute_adaptive_box_config(mask: np.ndarray) -> dict:
-    """Tự động tính ngưỡng gom khung và lọc bệnh phụ dựa trên diện tích phiến lá."""
+    """Tự động tính ngưỡng gom khung, ngưỡng vẽ contour và lọc bệnh phụ theo diện tích phiến lá.
+
+    Tách riêng `min_contour_area` (nhỏ để không bỏ sót đốm bệnh rời rạc) khỏi `min_box_area` (cho khung gộp).
+    """
     leaf = mask >= 1
     leaf_area = int(leaf.sum())
     if leaf_area == 0:
         return {
             "level": "none",
-            "min_box_area": 50,
+            "min_contour_area": 12,
+            "min_box_area": 30,
             "merge_kernel_size": 9,
-            "min_class_leaf_ratio": 0.01,
-            "min_disease_share": 0.10,
+            "min_class_leaf_ratio": 0.005,
+            "min_disease_share": 0.05,
             "max_boxes": 0,
         }
 
     disease_area = int((mask >= 2).sum())
-    severity = disease_area / float(leaf_area)
+    if disease_area == 0:
+        return {
+            "level": "healthy",
+            "min_contour_area": 12,
+            "min_box_area": 30,
+            "merge_kernel_size": 5,
+            "min_class_leaf_ratio": 0.003,
+            "min_disease_share": 0.05,
+            "max_boxes": 0,
+        }
 
+    severity = disease_area / float(leaf_area)
     ys, xs = np.where(leaf)
     leaf_short = max(1, min(int(ys.max() - ys.min() + 1), int(xs.max() - xs.min() + 1)))
 
-    if severity < 0.08:
+    # Ngưỡng lọc hạt nhiễu cực nhỏ cho từng contour đơn lẻ (~0.015% diện tích lá, kẹp trong [12, 120] px)
+    min_contour_area = max(12, min(120, int(round(0.00015 * leaf_area))))
+
+    if severity < 0.05:
         return {
             "level": "light",
-            "min_box_area": max(25, int(0.0015 * leaf_area)),
+            "min_contour_area": min_contour_area,
+            "min_box_area": max(20, int(0.0010 * leaf_area)),
             "merge_kernel_size": max(3, int(0.015 * leaf_short) | 1),
-            "min_class_leaf_ratio": 0.005,
-            "min_disease_share": 0.12,
-            "max_boxes": 6,
+            "min_class_leaf_ratio": 0.003,
+            "min_disease_share": 0.08,
+            "max_boxes": 8,
         }
-    if severity < 0.30:
+    if severity < 0.25:
         return {
             "level": "moderate",
-            "min_box_area": max(80, int(0.005 * leaf_area)),
-            "merge_kernel_size": max(7, int(0.025 * leaf_short) | 1),
-            "min_class_leaf_ratio": 0.015,
-            "min_disease_share": 0.10,
-            "max_boxes": 5,
+            "min_contour_area": min_contour_area,
+            "min_box_area": max(40, int(0.0025 * leaf_area)),
+            "merge_kernel_size": max(5, int(0.025 * leaf_short) | 1),
+            "min_class_leaf_ratio": 0.006,
+            "min_disease_share": 0.06,
+            "max_boxes": 6,
         }
     return {
         "level": "severe",
-        "min_box_area": max(200, int(0.015 * leaf_area)),
-        "merge_kernel_size": max(11, int(0.04 * leaf_short) | 1),
-        "min_class_leaf_ratio": 0.03,
-        "min_disease_share": 0.08,
-        "max_boxes": 4,
+        "min_contour_area": min_contour_area,
+        "min_box_area": max(80, int(0.0050 * leaf_area)),
+        "merge_kernel_size": max(9, int(0.04 * leaf_short) | 1),
+        "min_class_leaf_ratio": 0.010,
+        "min_disease_share": 0.05,
+        "max_boxes": 5,
     }
 
 
@@ -435,7 +485,6 @@ def prune_and_cap_boxes(
     if len(deduped) <= max_boxes:
         return deduped
 
-    # Ưu tiên giữ 1 khung lớn nhất cho mỗi loại bệnh hợp lệ (bảo vệ ca đa bệnh)
     selected: List[dict] = []
     selected_indices: Set[int] = set()
     seen_labels: Set[str] = set()

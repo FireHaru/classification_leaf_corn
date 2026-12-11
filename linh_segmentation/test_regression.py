@@ -25,9 +25,11 @@ try:
     )
     from .models import UNetResNet34
     from .postprocess import (
+        compute_adaptive_box_config,
         filter_lesions_on_leaf,
         postprocess_segmentation_mask,
         prune_and_cap_boxes,
+        remove_rim_only_lesion_halo,
     )
 except ImportError:
     from config import CLASS_COLORS_5, Config
@@ -42,9 +44,11 @@ except ImportError:
     )
     from models import UNetResNet34
     from postprocess import (
+        compute_adaptive_box_config,
         filter_lesions_on_leaf,
         postprocess_segmentation_mask,
         prune_and_cap_boxes,
+        remove_rim_only_lesion_halo,
     )
 
 
@@ -214,6 +218,51 @@ def test_models_value_error_validation() -> None:
         pass
 
 
+
+def test_high_contrast_colors_and_small_spots_recall() -> None:
+    # 1. Màu bệnh không bị tệp xanh lá (Rust đỏ R>>G, GLS xanh dương B>>G, Blight tím hồng R,B>>G)
+    rust_r, rust_g, rust_b = CLASS_COLORS_5[2]
+    gls_r, gls_g, gls_b = CLASS_COLORS_5[3]
+    blight_r, blight_g, blight_b = CLASS_COLORS_5[4]
+    assert rust_r >= 220 and rust_g <= 60, f"Màu Common_Rust chưa tách biệt khỏi lá xanh: {CLASS_COLORS_5[2]}"
+    assert gls_b >= 220 and gls_b > gls_g + 100, f"Màu Gray_Leaf_Spot chưa tách biệt: {CLASS_COLORS_5[3]}"
+    assert blight_r >= 200 and blight_b >= 200 and blight_g <= 50, f"Màu Blight chưa tách biệt: {CLASS_COLORS_5[4]}"
+
+    # 2. 25 đốm bệnh nhỏ (mỗi đốm 10x10 = 100 px) trên lá lớn 600x600 phải được đánh dấu ĐỦ cả 25 đốm
+    rgb = np.full((600, 600, 3), [50, 140, 50], dtype=np.uint8)
+    mask = np.zeros((600, 600), dtype=np.uint8)
+    mask[50:550, 50:550] = 1
+    for r in range(5):
+        for c in range(5):
+            y0, x0 = 90 + r * 85, 90 + c * 85
+            mask[y0 : y0 + 10, x0 : x0 + 10] = 2
+    cfg = compute_adaptive_box_config(mask)
+    _, drawn_ids, n_regions = annotate_disease_contours(
+        rgb_np=rgb,
+        mask=mask,
+        allowed_class_ids=[2],
+        class_names={0: "bg", 1: "healthy", 2: "Common_Rust"},
+        class_colors=dict(enumerate(CLASS_COLORS_5)),
+        overlay_alpha=0.25,
+        min_contour_area=cfg["min_contour_area"],
+    )
+    assert drawn_ids == [2] and n_regions == 25, f"Bị sót đốm bệnh! Chỉ vẽ {n_regions}/25 đốm"
+
+    # 3. Bệnh ăn từ trong ra sát mép lá phải được giữ trọn vẹn, còn nhiễu rìa 1px tách biệt phải bị xóa
+    edge_mask = np.zeros((128, 128), dtype=np.uint8)
+    edge_mask[20:108, 20:108] = 1
+    edge_mask[20:45, 20:45] = 4   # Bệnh thật ăn ra sát mép trên-trái
+    edge_mask[107:108, 60:90] = 2  # Nhiễu rìa 1px tách biệt ở mép dưới
+    cleaned = remove_rim_only_lesion_halo(edge_mask, rim_px=2)
+    assert int((cleaned == 4).sum()) == 25 * 25, "Đã cắt nhầm bệnh thật ở mép lá!"
+    assert int((cleaned == 2).sum()) == 0, "Chưa xóa được nhiễu rìa 1px!"
+
+    # 4. Lá khỏe hoàn toàn trả về severity_level = 'healthy'
+    healthy_mask = np.zeros((100, 100), dtype=np.uint8)
+    healthy_mask[10:90, 10:90] = 1
+    assert compute_adaptive_box_config(healthy_mask)["level"] == "healthy"
+
+
 def run_regression_tests() -> None:
     test_config_and_qc_5_classes()
     test_postprocess_locks_and_roi_speed()
@@ -221,6 +270,7 @@ def run_regression_tests() -> None:
     test_evaluate_absent_classes_not_inflated()
     test_losses_fp_penalty_and_weight_normalization()
     test_models_value_error_validation()
+    test_high_contrast_colors_and_small_spots_recall()
     print("ALL REGRESSION TESTS PASSED (config, QC 5-cls, rembg locks, ROI speed, crisp contours, metrics, losses, models).")
 
 

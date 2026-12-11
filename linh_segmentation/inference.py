@@ -10,11 +10,6 @@ import torch.nn.functional as F
 from PIL import Image
 
 try:
-    import cv2
-except ImportError:
-    cv2 = None
-
-try:
     from .config import CLASS_NAMES, IMAGENET_MEAN, IMAGENET_STD, get_class_spec
     from .masks import (
         HIGH_CONTRAST_COLORS_5,
@@ -33,6 +28,7 @@ try:
         filter_main_leaf,
         postprocess_segmentation_mask,
         prune_and_cap_boxes,
+        remove_rim_only_lesion_halo,
     )
 except ImportError:
     from config import CLASS_NAMES, IMAGENET_MEAN, IMAGENET_STD, get_class_spec
@@ -53,6 +49,7 @@ except ImportError:
         filter_main_leaf,
         postprocess_segmentation_mask,
         prune_and_cap_boxes,
+        remove_rim_only_lesion_halo,
     )
 
 __all__ = [
@@ -67,6 +64,7 @@ __all__ = [
     "postprocess_segmentation_mask",
     "predict_batch_masks",
     "prune_and_cap_boxes",
+    "remove_rim_only_lesion_halo",
 ]
 
 
@@ -214,42 +212,35 @@ class CornLeafSegmenter:
         self,
         image: Union[str, Path, Image.Image],
         use_tta: Optional[bool] = None,
-        overlay_alpha: float = 0.0,
+        overlay_alpha: float = 0.25,
         min_box_area: Optional[int] = None,
         merge_kernel_size: Optional[int] = None,
         adaptive: bool = True,
     ) -> Dict[str, object]:
-        """Trả về mask, tỷ lệ bệnh, danh sách khung nhãn từng vùng bệnh và ảnh minh họa."""
+        """Trả về mask, tỷ lệ bệnh, danh sách vùng bệnh và ảnh khoanh viền tương phản cao."""
         rgb = self._load_rgb(image)
         rgb_np = np.asarray(rgb, dtype=np.uint8)
         mask, probs = self._predict_internal(rgb, merge_diseases=False, use_tta=use_tta)
         total_px = mask.size
 
-        # Gọt mép ngoài phiến lá theo tỷ lệ kích thước ảnh để xóa nhiễu viền đồng bộ với contour
-        eval_mask = mask.copy()
-        if cv2 is not None and np.any(eval_mask >= 1):
-            h_m, w_m = eval_mask.shape[:2]
-            erode_r = max(1, min(4, int(round(0.008 * min(h_m, w_m)))))
-            k_size = erode_r * 2 + 1
-            leaf_bin = (eval_mask >= 1).astype(np.uint8)
-            erode_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_size, k_size))
-            inner_leaf = cv2.erode(leaf_bin, erode_k, iterations=1)
-            if int(inner_leaf.sum()) > 0:
-                eval_mask[(eval_mask >= 2) & (inner_leaf == 0)] = 1
+        # Chỉ xóa nhiễu viền mảnh nằm hoàn toàn trên rìa lá; giữ trọn vẹn 100% bệnh cháy đầu/mép lá ăn từ trong ra
+        eval_mask = remove_rim_only_lesion_halo(mask)
 
-        # 1. Tính tham số khung (tự động theo mật độ bệnh hoặc dùng giá trị truyền tay)
+        # 1. Tính tham số thích nghi (tách riêng min_contour_area nhỏ để không bỏ sót đốm bệnh rời rạc)
         cfg = compute_adaptive_box_config(eval_mask) if adaptive else {
             "level": "manual",
-            "min_box_area": min_box_area or 50,
-            "merge_kernel_size": merge_kernel_size or 11,
+            "min_contour_area": min_box_area or 16,
+            "min_box_area": min_box_area or 40,
+            "merge_kernel_size": merge_kernel_size or 9,
             "min_class_leaf_ratio": 0.0,
             "min_disease_share": 0.0,
             "max_boxes": 20,
         }
-        eff_min_area = min_box_area if min_box_area is not None else cfg["min_box_area"]
+        eff_contour_area = min_box_area if min_box_area is not None else cfg["min_contour_area"]
+        eff_box_area = min_box_area if min_box_area is not None else cfg["min_box_area"]
         eff_merge_k = merge_kernel_size if merge_kernel_size is not None else cfg["merge_kernel_size"]
 
-        # 2. Tính tỷ lệ diện tích bệnh & lọc bệnh hợp lệ theo tỷ trọng kép (đồng nhất cho 3 & 5 lớp)
+        # 2. Tính tỷ lệ diện tích bệnh & lọc bệnh hợp lệ theo tỷ trọng kép
         leaf_px = int((eval_mask >= 1).sum())
         total_dis_px = int((eval_mask >= 2).sum())
         has_leaf = leaf_px > 0
@@ -270,24 +261,7 @@ class CornLeafSegmenter:
                 ):
                     valid_labels.add(name)
 
-        # 3. Trích khung rồi cắt gọn TRƯỚC khi vẽ ảnh annotated
-        raw_boxes = extract_disease_boxes(
-            mask=eval_mask,
-            probs=probs,
-            class_names=self.class_names,
-            min_area=eff_min_area,
-            merge_kernel_size=eff_merge_k,
-        )
-        boxes = prune_and_cap_boxes(
-            raw_boxes,
-            allowed_labels=valid_labels if adaptive else set(self.class_names[2:]),
-            max_boxes=cfg["max_boxes"],
-        )
-        active_box_classes = {str(b.get("raw_class", b["label"])) for b in boxes}
-        if adaptive:
-            valid_labels &= active_box_classes
-
-        # 4. Vẽ viền contour 2 vòng + đồng bộ ngược danh sách bệnh & số vùng thực sự vẽ lên ảnh
+        # 3. Vẽ viền contour đầy đủ cho mọi ổ bệnh >= eff_contour_area của các lớp hợp lệ
         allowed_set = valid_labels if adaptive else set(self.class_names[2:])
         allowed_class_ids = [
             i for i in range(2, len(self.class_names))
@@ -305,23 +279,40 @@ class CornLeafSegmenter:
             class_names=dict(enumerate(self.class_names)),
             class_colors=contour_colors,
             overlay_alpha=overlay_alpha,
-            min_contour_area=eff_min_area,
+            min_contour_area=eff_contour_area,
             max_tags_per_class=1,
             erode_border=False,
         )
 
+        # 4. Đồng bộ danh sách bệnh & trích khung tổng hợp theo đúng các lớp đã vẽ
         drawn_set = set(drawn_class_ids)
-        boxes = [b for b in boxes if int(b["class_id"]) in drawn_set]
         detected_diseases = [
             self.class_names[i]
             for i in range(2, len(self.class_names))
             if i in drawn_set
         ]
+        raw_boxes = extract_disease_boxes(
+            mask=eval_mask,
+            probs=probs,
+            class_names=self.class_names,
+            min_area=eff_box_area,
+            merge_kernel_size=eff_merge_k,
+        )
+        boxes = prune_and_cap_boxes(
+            raw_boxes,
+            allowed_labels=set(detected_diseases),
+            max_boxes=cfg["max_boxes"],
+        )
+
+        severity_level = cfg["level"]
+        if has_leaf and not detected_diseases and adaptive:
+            severity_level = "healthy"
+
         return {
             "segmentation_mask": eval_mask,
             "class_names": self.class_names,
             "has_leaf": has_leaf,
-            "severity_level": cfg["level"],
+            "severity_level": severity_level,
             "diseased_area_ratio": total_ratio,
             "disease_breakdown": breakdown,
             "detected_diseases": detected_diseases,

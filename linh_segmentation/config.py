@@ -20,17 +20,17 @@ IMAGENET_STD: Tuple[float, float, float] = (0.229, 0.224, 0.225)
 
 # Quy ước nhãn thống nhất toàn nhóm: 0 = nền, 1 = lá khỏe, 2 = vùng bị bệnh
 CLASS_NAMES: Tuple[str, ...] = ("background", "healthy_leaf", "diseased_region")
-CLASS_COLORS: Tuple[Tuple[int, int, int], ...] = ((0, 0, 0), (0, 200, 0), (220, 0, 0))
+CLASS_COLORS: Tuple[Tuple[int, int, int], ...] = ((0, 0, 0), (0, 210, 90), (255, 30, 30))
 
-# Chế độ thử nghiệm 5 lớp (tách vùng bệnh theo loại, bảng màu tương phản cao):
-# 0=nền, 1=lá khỏe (xanh lá), 2=Common_Rust (Cyan), 3=Gray_Leaf_Spot (Vàng), 4=Blight (Hồng tím)
+# Chế độ 5 lớp — Bảng màu tương phản tối đa với nền lá xanh và đốm vàng/nâu:
+# 0=nền, 1=lá khỏe (Xanh lá), 2=Common_Rust (Đỏ tươi), 3=Gray_Leaf_Spot (Xanh dương điện), 4=Blight (Tím hồng rực)
 CLASS_NAMES_5: Tuple[str, ...] = ("background", "healthy_leaf", "Common_Rust", "Gray_Leaf_Spot", "Blight")
 CLASS_COLORS_5: Tuple[Tuple[int, int, int], ...] = (
     (0, 0, 0),
-    (46, 204, 113),
-    (0, 230, 255),
-    (255, 230, 0),
-    (230, 40, 255),
+    (0, 210, 90),
+    (255, 30, 30),
+    (0, 115, 255),
+    (235, 0, 255),
 )
 DISEASE_FOLDER_TO_CLASS_5: Dict[str, int] = {
     "Common_Rust": 2,

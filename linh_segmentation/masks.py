@@ -397,19 +397,35 @@ def overlay(
     colors: Optional[Sequence[Tuple[int, int, int]]] = None,
     alpha: float = 0.45,
     ignore_background: bool = True,
+    disease_alpha: Optional[float] = None,
 ) -> np.ndarray:
-    """Trộn màu lớp lên ảnh; mặc định giữ nguyên pixel nền (mask == 0) để không phủ màn đen."""
+    """Trộn màu lớp lên ảnh; giữ nguyên nền (mask == 0) và làm nổi bật rõ vùng bệnh (mask >= 2)."""
     out = np.asarray(image, dtype=np.uint8).copy()
     arr = np.asarray(mask)
     fg = (arr >= 1) if ignore_background else np.ones(arr.shape, dtype=bool)
     if not np.any(fg):
         return out
+
     color = colorize_mask(arr, colors).astype(np.float32)
-    out[fg] = np.clip(
-        out[fg].astype(np.float32) * (1.0 - alpha) + color[fg] * alpha,
-        0,
-        255,
-    ).astype(np.uint8)
+    healthy_fg = fg & (arr < 2)
+    disease_fg = fg & (arr >= 2)
+
+    # Lá khỏe trộn dịu hơn (alpha * 0.7) còn vùng bệnh trộn đậm rõ hơn để tách bạch hoàn toàn khỏi màu lá
+    eff_healthy_alpha = alpha * 0.65 if ignore_background else alpha
+    eff_disease_alpha = min(0.75, alpha + 0.15) if disease_alpha is None else float(disease_alpha)
+
+    if np.any(healthy_fg):
+        out[healthy_fg] = np.clip(
+            out[healthy_fg].astype(np.float32) * (1.0 - eff_healthy_alpha) + color[healthy_fg] * eff_healthy_alpha,
+            0,
+            255,
+        ).astype(np.uint8)
+    if np.any(disease_fg):
+        out[disease_fg] = np.clip(
+            out[disease_fg].astype(np.float32) * (1.0 - eff_disease_alpha) + color[disease_fg] * eff_disease_alpha,
+            0,
+            255,
+        ).astype(np.uint8)
     return out
 
 
@@ -558,14 +574,17 @@ def annotate_disease_contours(
     allowed_class_ids: Sequence[int],
     class_names: Dict[int, str],
     class_colors: Dict[int, Tuple[int, int, int]],
-    overlay_alpha: float = 0.0,
-    min_contour_area: int = 80,
+    overlay_alpha: float = 0.25,
+    min_contour_area: int = 16,
     max_tags_per_class: int = 1,
     erode_border: bool = False,
 ) -> Tuple[np.ndarray, List[int], int]:
-    """Vẽ viền contour sắc nét ôm sát vết bệnh theo 2 vòng (vẽ hết viền trước -> vẽ thẻ chữ sau cùng).
+    """Vẽ tô mờ nhẹ riêng vùng bệnh + viền contour sắc nét theo 2 vòng (không bỏ sót đốm nhỏ, không đè chữ).
 
-    Trả về `(annotated_rgb, drawn_class_ids, num_drawn_regions)` để đồng bộ tuyệt đối với thống kê.
+    - Không bao giờ tô mờ lên vùng lá khỏe (`mask == 1`) hay nền (`mask == 0`).
+    - Không dùng `MORPH_OPEN` làm biến mất các chấm gỉ sắt hoặc vệt mảnh; chỉ lọc nhiễu li ti qua `min_contour_area`.
+    - Tự động chuyển sang nét mảnh (bỏ viền đen dày) khi có mật độ đốm nhỏ dày đặc để tránh làm tối mặt lá.
+    - Nếu ổ bệnh nhỏ hơn kích thước thẻ chữ, tự đẩy thẻ chữ ra cạnh trên ổ để không che khuất vết bệnh.
     """
     import cv2
 
@@ -574,7 +593,7 @@ def annotate_disease_contours(
 
     leaf = (mask >= 1).astype(np.uint8)
     if erode_border:
-        erode_r = max(1, min(4, int(round(0.008 * min(h_img, w_img)))))
+        erode_r = max(1, min(2, int(round(0.004 * min(h_img, w_img)))))
         erode_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (erode_r * 2 + 1, erode_r * 2 + 1))
         inner_leaf = cv2.erode(leaf, erode_k, iterations=1)
         if inner_leaf.sum() == 0:
@@ -582,13 +601,48 @@ def annotate_disease_contours(
     else:
         inner_leaf = leaf
 
-    # Chỉ phủ màu mờ nhẹ lên vùng bệnh (mask >= 2) nếu overlay_alpha > 0; không bao giờ phủ lên lá khỏe
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = max(0.38, min(0.55, w_img / 1150.0))
+    base_thick = max(2, min(3, w_img // 380))
+    leaf_area = max(1, int(leaf.sum()))
+
+    # Thu thập toàn bộ contour hợp lệ cho từng lớp bệnh (không chạy MORPH_OPEN ăn mòn vết mảnh)
+    class_contours: Dict[int, List[np.ndarray]] = {}
+    class_areas: Dict[int, List[float]] = {}
+    for cid in allowed_class_ids:
+        if cid < 2:
+            continue
+        cls_bin = ((mask == cid) & (inner_leaf > 0)).astype(np.uint8)
+        if not np.any(cls_bin):
+            continue
+
+        contours, _ = cv2.findContours(cls_bin, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        pairs: List[Tuple[float, np.ndarray]] = []
+        for cnt in contours:
+            area = float(cv2.contourArea(cnt))
+            # contourArea của đốm 3x3 đôi khi nhỏ hơn số pixel thực -> dùng thêm bounding pixel fallback
+            if area < min_contour_area:
+                if len(cnt) < min_contour_area:
+                    continue
+                area = max(area, float(len(cnt)))
+            eps = 0.0015 * cv2.arcLength(cnt, True)
+            pairs.append((area, cv2.approxPolyDP(cnt, eps, True)))
+
+        pairs.sort(key=lambda item: item[0], reverse=True)
+        if pairs:
+            class_areas[int(cid)] = [a for a, _ in pairs]
+            class_contours[int(cid)] = [c for _, c in pairs]
+
+    # Phủ màu tương phản cao (chỉ lên đúng pixel của các vùng bệnh được khoanh, giữ nguyên 100% độ nét lá khỏe)
     if overlay_alpha > 0.0:
         for cid in allowed_class_ids:
-            if cid < 2:
+            cnts = class_contours.get(int(cid))
+            if not cnts:
                 continue
-            region = (mask == cid) & (inner_leaf > 0)
-            if region.any():
+            region_mask = np.zeros((h_img, w_img), dtype=np.uint8)
+            cv2.drawContours(region_mask, cnts, -1, 1, thickness=-1)
+            region = (region_mask > 0) & (mask == cid)
+            if np.any(region):
                 color = np.array(class_colors[cid], dtype=np.float32)
                 canvas[region] = np.clip(
                     canvas[region].astype(np.float32) * (1.0 - overlay_alpha) + color * overlay_alpha,
@@ -596,33 +650,7 @@ def annotate_disease_contours(
                     255,
                 ).astype(np.uint8)
 
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    font_scale = max(0.36, min(0.50, w_img / 1250.0))
-    line_thick = max(1, min(2, w_img // 450))
-    open_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-    leaf_area = max(1, int(leaf.sum()))
-
-    # Thu thập và làm mượt contour của từng lớp bệnh trước
-    class_contours: Dict[int, List[np.ndarray]] = {}
-    for cid in allowed_class_ids:
-        if cid < 2:
-            continue
-        cls_bin = ((mask == cid) & (inner_leaf > 0)).astype(np.uint8)
-        cls_bin = cv2.morphologyEx(cls_bin, cv2.MORPH_OPEN, open_k)
-
-        contours, _ = cv2.findContours(cls_bin, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-        smooth_cnts: List[np.ndarray] = []
-        for cnt in contours:
-            if cv2.contourArea(cnt) < min_contour_area:
-                continue
-            eps = 0.002 * cv2.arcLength(cnt, True)
-            smooth_cnts.append(cv2.approxPolyDP(cnt, eps, True))
-
-        smooth_cnts.sort(key=cv2.contourArea, reverse=True)
-        if smooth_cnts:
-            class_contours[int(cid)] = smooth_cnts
-
-    # VÒNG 1: Vẽ toàn bộ đường viền contour của mọi lớp (viền đen đệm + viền màu chính)
+    # VÒNG 1: Vẽ toàn bộ đường viền contour của mọi lớp bệnh
     drawn_class_ids: List[int] = []
     num_drawn_regions = 0
     for cid in allowed_class_ids:
@@ -630,12 +658,22 @@ def annotate_disease_contours(
         if not cnts:
             continue
         color = tuple(int(c) for c in class_colors[cid])
-        cv2.drawContours(canvas, cnts, -1, (0, 0, 0), line_thick + 2, cv2.LINE_AA)
-        cv2.drawContours(canvas, cnts, -1, color, line_thick, cv2.LINE_AA)
+        areas = class_areas[int(cid)]
+        median_area = float(np.median(areas))
+        is_dense_tiny = len(cnts) > 25 and median_area < max(250.0, 0.001 * leaf_area)
+
+        if is_dense_tiny:
+            # Nhiều chấm nhỏ rải dày: vẽ nét màu mảnh sắc nét, tránh viền đen dày làm đen lá
+            cv2.drawContours(canvas, cnts, -1, color, 1, cv2.LINE_AA)
+        else:
+            # Viền đen mảnh đệm ngoài + viền màu rực bên trong để nổi bật tuyệt đối
+            cv2.drawContours(canvas, cnts, -1, (0, 0, 0), base_thick + 2, cv2.LINE_AA)
+            cv2.drawContours(canvas, cnts, -1, color, base_thick, cv2.LINE_AA)
+
         drawn_class_ids.append(int(cid))
         num_drawn_regions += len(cnts)
 
-    # VÒNG 2: Vẽ toàn bộ thẻ chữ lên lớp trên cùng để viền không bao giờ cắt đè lên chữ
+    # VÒNG 2: Vẽ toàn bộ thẻ chữ lên lớp trên cùng (đẩy né ra ngoài nếu đốm nhỏ hơn thẻ chữ)
     used_tag_rects: List[Tuple[int, int, int, int]] = []
     for cid in drawn_class_ids:
         cnts = class_contours[cid]
@@ -645,19 +683,25 @@ def annotate_disease_contours(
         text = f"{short_name} ({cls_pct:.1f}%)"
 
         (tw, th), _ = cv2.getTextSize(text, font, font_scale, 1)
-        tag_w, tag_h = tw + 8, th + 6
+        tag_w, tag_h = tw + 10, th + 8
 
         for cnt in cnts[:max(1, max_tags_per_class)]:
-            m = cv2.moments(cnt)
-            if m["m00"] > 0:
-                cx, cy = int(m["m10"] / m["m00"]), int(m["m01"] / m["m00"])
+            bx, by, bw, bh = cv2.boundingRect(cnt)
+            if bw < tag_w * 1.2 or bh < tag_h * 1.5:
+                # Ổ bệnh nhỏ -> đặt thẻ phía trên cạnh ngoài để không che chính vết bệnh
+                raw_tx = bx + (bw - tag_w) // 2
+                raw_ty = by - tag_h - 4 if (by - tag_h - 4) >= 2 else by + bh + 4
             else:
-                bx, by, bw, bh = cv2.boundingRect(cnt)
-                cx, cy = bx + bw // 2, by + bh // 2
+                m = cv2.moments(cnt)
+                if m["m00"] > 0:
+                    cx, cy = int(m["m10"] / m["m00"]), int(m["m01"] / m["m00"])
+                else:
+                    cx, cy = bx + bw // 2, by + bh // 2
+                raw_tx, raw_ty = cx - tag_w // 2, cy - tag_h // 2
 
             tx1, ty1 = _place_non_overlapping_tag(
-                cx - tag_w // 2,
-                cy - tag_h // 2,
+                raw_tx,
+                raw_ty,
                 tag_w,
                 tag_h,
                 w_img,
@@ -669,11 +713,11 @@ def annotate_disease_contours(
             cv2.rectangle(canvas, (tx1, ty1), (tx1 + tag_w, ty1 + tag_h), color, -1)
             cv2.rectangle(canvas, (tx1, ty1), (tx1 + tag_w, ty1 + tag_h), (0, 0, 0), 1)
             lum = 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2]
-            txt_color = (0, 0, 0) if lum > 150 else (255, 255, 255)
+            txt_color = (0, 0, 0) if lum > 155 else (255, 255, 255)
             cv2.putText(
                 canvas,
                 text,
-                (tx1 + 4, ty1 + tag_h - 4),
+                (tx1 + 5, ty1 + tag_h - 5),
                 font,
                 font_scale,
                 txt_color,
