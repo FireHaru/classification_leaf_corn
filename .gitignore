@@ -1,0 +1,18 @@
+# Python & Jupyter
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Raw dataset & extracted caches (too large for GitHub)
+Ban_Giao_Du_Lieu_Cuong_2026_11_21/
+data_v2/
+*.zip
+
+# Intermediate checkpoints (keep only final models)
+outputs/checkpoints/step23_seg_resnet34_unet.pt
+outputs/checkpoints/step23_multidisease_resnet34_unet.pt
+
+# OS
+Thumbs.db
+.DS_Store
