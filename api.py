@@ -39,7 +39,3 @@ def predict(image: UploadFile):
         "disease_stats": result["disease_stats"],
         "mask_png_base64": mask_png_base64,
     }
-
-fastapi
-uvicorn
-python-multipart
