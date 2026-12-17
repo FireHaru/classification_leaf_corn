@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import numpy as np
 from PIL import Image
@@ -259,11 +260,14 @@ class AppFlowTests(unittest.TestCase):
 
     def test_batch_keeps_each_result_and_download_after_another_image_fails(self):
         at = self.app()
+        with BytesIO() as buffer:
+            Image.new("RGB", (40, 30), "green").save(buffer, format="JPEG")
+            jpeg = buffer.getvalue()
         at.file_uploader[0].set_value([
-            ("first.png", png_bytes(), "image/png"),
+            ("leaf.png", png_bytes(), "image/png"),
             ("broken.png", b"bad data", "image/png"),
             ("no-leaf.png", png_bytes(), "image/png"),
-            ("last.png", png_bytes(), "image/png"),
+            ("leaf.jpg", jpeg, "image/jpeg"),
         ]).run()
         self.assertEqual(at.button(key="analyze").label, "Phân tích 3 ảnh")
         self.assertIn("broken.png", at.text[0].value)
@@ -277,7 +281,7 @@ class AppFlowTests(unittest.TestCase):
         ]) as analyze:
             at.button(key="analyze").click().run()
         self.assertEqual([call.args[0].name for call in analyze.call_args_list],
-                         ["first.png", "no-leaf.png", "last.png"])
+                         ["leaf.png", "no-leaf.png", "leaf.jpg"])
         self.assertEqual(at.metric[0].value, DISPLAY_NAMES["Common_Rust"])
         self.assertTrue(at.button(key="previous_image").disabled)
         self.assertFalse(at.button(key="next_image").disabled)
@@ -291,15 +295,32 @@ class AppFlowTests(unittest.TestCase):
             self.assertEqual(at.selectbox[0].value, 1)
             self.assertEqual(len(at.metric), 0)
             self.assertIn("Chưa xác định được vùng lá", at.error[-1].value)
-            download.assert_not_called()
+            buttons = {call.args[0]: call for call in download.call_args_list}
+            self.assertNotIn("Tải ảnh hiện tại (PNG)", buttons)
+            self.assertEqual(at.multiselect[0].options, ["1. leaf.png", "3. leaf.jpg"])
+            self.assertTrue(buttons["Tải ảnh đã chọn (ZIP)"].kwargs["disabled"])
+            with ZipFile(BytesIO(buttons["Tải tất cả (ZIP)"].args[1])) as archive:
+                self.assertEqual(archive.namelist(), ["01-leaf-ket-qua.png", "03-leaf-ket-qua.png"])
+                self.assertEqual(archive.read("01-leaf-ket-qua.png"), first.result.output_png)
+                self.assertEqual(archive.read("03-leaf-ket-qua.png"), last.result.output_png)
+
+            at.multiselect[0].set_value([0]).run()
+            selected = download.call_args
+            self.assertEqual(selected.args[0], "Tải ảnh đã chọn (ZIP)")
+            self.assertFalse(selected.kwargs["disabled"])
+            with ZipFile(BytesIO(selected.args[1])) as archive:
+                self.assertEqual(archive.namelist(), ["01-leaf-ket-qua.png"])
+                self.assertEqual(archive.read("01-leaf-ket-qua.png"), first.result.output_png)
 
             at.button(key="next_image").click().run()
             self.assertEqual(at.selectbox[0].value, 2)
             self.assertTrue(at.button(key="next_image").disabled)
             self.assertEqual(at.metric[0].value, DISPLAY_NAMES["Blight"])
-            self.assertEqual(download.call_args.args[1], last.result.output_png)
-            self.assertEqual(download.call_args.kwargs["file_name"], "last-ket-qua.png")
-            self.assertEqual(download.call_args.kwargs["on_click"], "ignore")
+            self.assertEqual(at.multiselect[0].value, [0])
+            current = next(call for call in download.call_args_list if call.args[0] == "Tải ảnh hiện tại (PNG)")
+            self.assertEqual(current.args[1], last.result.output_png)
+            self.assertEqual(current.kwargs["file_name"], "leaf-ket-qua.png")
+            self.assertEqual(current.kwargs["on_click"], "ignore")
 
             at.button(key="previous_image").click().run()
             self.assertEqual(at.selectbox[0].value, 1)

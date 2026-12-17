@@ -828,6 +828,13 @@
     font-weight: 750;
 }
 
+#leaf-page .st-key-result_downloads [data-testid="stExpander"] summary {
+    min-height: 42px;
+    padding: 8px 10px;
+}
+
+#leaf-page .st-key-result_downloads [data-testid="stExpander"] summary p { font-size: 15px; }
+
 #leaf-page .prediction-score {
     color: var(--ink);
     font-size: 17px;

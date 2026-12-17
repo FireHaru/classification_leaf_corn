@@ -1,8 +1,11 @@
 """Vietnamese interface for corn leaf image analysis."""
 from dataclasses import dataclass
 from html import escape
+from io import BytesIO
 import logging
-from pathlib import Path
+from pathlib import PureWindowsPath
+import re
+from zipfile import ZipFile
 
 import streamlit as st
 
@@ -65,7 +68,8 @@ class BatchImage:
     issue: str = ""
 
 
-for key, default in {"batch": [], "upload_issues": [], "busy": False, "upload_epoch": 0}.items():
+for key, default in {"batch": [], "upload_issues": [], "busy": False, "upload_epoch": 0,
+                     "download_archives": {}}.items():
     if key not in st.session_state:
         st.session_state[key] = default
 
@@ -88,6 +92,7 @@ def choose_upload(widget_key):
     st.session_state.batch = batch
     st.session_state.upload_issues = issues
     st.session_state.busy = False
+    st.session_state.download_archives.clear()
     # Each new selection replaces the displayed batch. Reset the native widget
     # so it does not append already imported files to the next selection.
     st.session_state.upload_epoch += 1
@@ -97,6 +102,7 @@ def clear_batch():
     st.session_state.batch = []
     st.session_state.upload_issues = []
     st.session_state.busy = False
+    st.session_state.download_archives.clear()
     st.session_state.upload_epoch += 1
 
 
@@ -104,6 +110,7 @@ def start_analysis():
     for item in st.session_state.batch:
         item.result = None
         item.issue = ""
+    st.session_state.download_archives.clear()
     st.session_state.busy = True
 
 
@@ -155,16 +162,75 @@ def render_disease_table(diseases, colored):
     ''')
 
 
-def render_result(item, index):
-    result = item.result
-    if result.output_png is not None:
-        st.download_button(
-            "Tải ảnh kết quả (PNG)", result.output_png,
-            file_name=f"{Path(item.name).stem}-ket-qua.png", mime="image/png",
-            key=f"download_{st.session_state.upload_epoch}_{index}",
-            icon=":material/download:", on_click="ignore", width="stretch",
-        )
+def result_filename(name):
+    stem = re.sub(r'[\x00-\x1f<>:"/\\|?*]', "_", PureWindowsPath(name).stem)
+    return f"{stem or 'anh'}-ket-qua.png"
 
+
+def results_zip(kind, files):
+    archives = st.session_state.download_archives
+    if not files:
+        archives.pop(kind, None)
+        return b""
+
+    indices = tuple(files)
+    cached = archives.get(kind)
+    if cached is not None and cached[0] == indices:
+        return cached[1]
+
+    with BytesIO() as buffer:
+        with ZipFile(buffer, "w") as archive:
+            for filename, png in files.values():
+                archive.writestr(filename, png)
+        payload = buffer.getvalue()
+    archives[kind] = (indices, payload)
+    return payload
+
+
+def render_downloads(batch, current):
+    outputs = {index: item.result.output_png for index, item in enumerate(batch)
+               if item.result is not None and item.result.output_png is not None}
+    if not outputs:
+        return
+
+    epoch = st.session_state.upload_epoch
+    with st.container(key="result_downloads"):
+        if current in outputs:
+            st.download_button(
+                "Tải ảnh hiện tại (PNG)", outputs[current],
+                file_name=result_filename(batch[current].name), mime="image/png",
+                key=f"download_{epoch}_{current}", icon=":material/download:", on_click="ignore", width="stretch",
+            )
+
+        if len(batch) == 1:
+            return
+
+        digits = max(2, len(str(len(batch))))
+        files = {index: (f"{index + 1:0{digits}d}-{result_filename(batch[index].name)}", data)
+                 for index, data in outputs.items()}
+        with st.expander("Tải nhiều ảnh (ZIP)", icon=":material/folder_zip:"):
+            st.caption(f"Có {len(files)} ảnh phân đoạn trong {len(batch)} ảnh đầu vào.")
+            all_zip = results_zip("all", files)
+            st.download_button(
+                "Tải tất cả (ZIP)", all_zip,
+                file_name="ket-qua-tat-ca.zip", mime="application/zip",
+                key=f"download_all_{epoch}", icon=":material/download:", on_click="ignore", width="stretch",
+            )
+            selected = st.multiselect(
+                "Chọn ảnh kết quả để tải", list(files),
+                format_func=lambda index: f"{index + 1}. {batch[index].name}",
+                placeholder="Chọn ảnh", key=f"download_selection_{epoch}",
+            )
+            selected_files = {index: file for index, file in files.items() if index in selected}
+            selected_zip = all_zip if len(selected_files) == len(files) else results_zip("selected", selected_files)
+            st.download_button(
+                "Tải ảnh đã chọn (ZIP)", selected_zip,
+                file_name="ket-qua-da-chon.zip", mime="application/zip", disabled=not selected_files,
+                key=f"download_selected_{epoch}", icon=":material/download:", on_click="ignore", width="stretch",
+            )
+
+
+def render_result(result):
     disease_count = len(result.diseases)
     leaf_status = DISPLAY_NAMES[result.label]
     if disease_count > 1:
@@ -326,10 +392,13 @@ def analysis_page():
             section_heading("Kết quả phân tích", "chart", large=True)
             if busy:
                 analyze_batch(batch)
-            elif item.issue:
+                return
+
+            render_downloads(batch, index)
+            if item.issue:
                 st.error(item.issue)
             elif item.result is not None:
-                render_result(item, index)
+                render_result(item.result)
             else:
                 st.info("Bấm Phân tích ảnh để xem kết quả." if len(batch) == 1
                         else "Phân tích tất cả ảnh đã chọn, rồi chọn từng ảnh để xem kết quả.")

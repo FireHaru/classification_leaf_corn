@@ -17,6 +17,10 @@
   const root = document.getElementById("root");
   const outputDialog = document.getElementById("leaf-output-preview");
   const dialogImage = outputDialog.querySelector("img");
+  const imageShortcuts = new Map([
+    ["ArrowLeft", ["previous_image", "←"]],
+    ["ArrowRight", ["next_image", "→"]],
+  ]);
   const zoomButton = document.createElement("button");
   zoomButton.className = "comparison-zoom";
   zoomButton.type = "button";
@@ -42,10 +46,36 @@
   });
   outputDialog.addEventListener("close", () => dialogImage.removeAttribute("src"));
 
+  function navigationButton(key) {
+    return root.querySelector(`.st-key-image_navigation .st-key-${key} button`);
+  }
+
+  document.addEventListener("keydown", event => {
+    const shortcut = imageShortcuts.get(event.key);
+    if (!shortcut || event.defaultPrevented || event.repeat || event.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || outputDialog.open) return;
+
+    const target = event.target;
+    if (target instanceof Element && (target.isContentEditable ||
+        target.closest('input, textarea, select, [role="combobox"], [role="listbox"]'))) return;
+
+    const button = navigationButton(shortcut[0]);
+    if (!button || button.disabled) return;
+    event.preventDefault();
+    button.click();
+  });
+
   const update = () => {
     const original = document.querySelector('.st-key-original_view img');
     const outputFrame = root.querySelector('.st-key-highlight_view [data-testid="stImageContainer"]');
     if (outputFrame && zoomButton.parentElement !== outputFrame) outputFrame.append(zoomButton);
+    for (const [shortcut, [key, arrow]] of imageShortcuts) {
+      const button = navigationButton(key);
+      if (button) {
+        button.setAttribute("aria-keyshortcuts", shortcut);
+        button.title = `Phím ${arrow}`;
+      }
+    }
     const source = original ? original.getAttribute("src") : illustration;
     if (preview.getAttribute("src") !== source) preview.setAttribute("src", source);
     preview.alt = original ? "Ảnh gốc" : "Lá ngô trong khung quét";

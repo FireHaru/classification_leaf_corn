@@ -18,8 +18,8 @@ Giữ hai cửa sổ **Corn Leaf API** và **Corn Leaf UI** mở trong khi sử 
 ## 2. Sử dụng ứng dụng
 
 1. Chọn hoặc kéo thả một hay nhiều ảnh JPG, JPEG hoặc PNG. Mỗi ảnh tối đa 10 MB và 16 triệu pixel.
-2. Bấm nút **Phân tích** để xử lý tất cả ảnh đã chọn. Dùng nút **Trước**, **Sau** hoặc ô **Ảnh đang xem** để chuyển giữa các ảnh. Bảng kết quả hiển thị điểm dự đoán và phần trăm diện tích của từng bệnh trên vùng lá đã xác định.
-3. Bấm vào ảnh phân đoạn hoặc nút **Phóng to** để xem rõ vùng tổn thương. Bấm **Tải ảnh kết quả (PNG)** để lưu ảnh đang xem ở kích thước gốc. Màu cạnh tên bệnh khớp với vùng tô trên ảnh.
+2. Bấm nút **Phân tích** để xử lý tất cả ảnh đã chọn. Dùng nút **Trước**, **Sau**, phím **← / →** hoặc ô **Ảnh đang xem** để chuyển giữa các ảnh. Bảng kết quả hiển thị điểm dự đoán và phần trăm diện tích của từng bệnh trên vùng lá đã xác định.
+3. Bấm vào ảnh phân đoạn hoặc nút **Phóng to** để xem rõ vùng tổn thương. Dùng **Tải ảnh hiện tại (PNG)** để lưu ảnh đang xem ở kích thước gốc. Mở **Tải nhiều ảnh (ZIP)** để tải tất cả ảnh phân đoạn hoặc chỉ tải những ảnh đã chọn. Màu cạnh tên bệnh khớp với vùng tô trên ảnh.
 4. Bấm **Đổi bộ ảnh** để thay các ảnh đang xem, hoặc **Xóa tất cả** để quay lại màn hình chọn ảnh. Nếu không tìm thấy vùng lá, thử ảnh rõ nét hơn.
 
 Khi kết thúc, nhấn `Ctrl+C` trong từng cửa sổ server để dừng ứng dụng.
