@@ -5,9 +5,15 @@ import numpy as np
 from fastapi import FastAPI, HTTPException, UploadFile
 from PIL import Image, UnidentifiedImageError
 
-from inference import predict_corn_leaf
+from inference import DISEASE_TO_SEG, predict_corn_leaf
 
 app = FastAPI()
+
+
+def encode_mask(mask):
+    with BytesIO() as buffer:
+        Image.fromarray(mask).save(buffer, format="PNG")
+        return b64encode(buffer.getvalue()).decode("ascii")
 
 
 @app.post("/predict")
@@ -20,22 +26,24 @@ def predict(image: UploadFile):
     if result["num_main_leaves"] == 0:
         return {"status": "no_leaf"}
 
-    # Mặt nạ theo quy ước của UI: 0 = nền, 1 = lá, 2 = vùng bệnh.
+    # Both masks share the frame and leaf boundary of the uploaded image.
     mask = np.zeros_like(result["main_leaf_mask"], dtype=np.uint8)
     mask[result["main_leaf_mask"]] = 1
-    mask[result["lesion_mask"]] = 2
+    active_diseases = result["active_diseases"]
+    disease_mask = mask.copy()
+    for disease in active_diseases:
+        disease_mask[result["disease_masks"][disease]] = DISEASE_TO_SEG[disease]
 
-    with BytesIO() as buffer:
-        Image.fromarray(mask).save(buffer, format="PNG")
-        mask_png_base64 = b64encode(buffer.getvalue()).decode("ascii")
+    mask[result["lesion_mask"]] = 2
 
     return {
         "status": "ok",
-        "label": result["pred_label_vi"],
+        "label": result["pred_label_vi"] if active_diseases else "Chưa phát hiện bệnh trong nhóm hỗ trợ",
         "disease_label": result["pred_label"],
         "confidence": result["pred_conf_pct"] / 100.0,
         "lesion_pct": result["lesion_pct"],
-        "active_diseases": result["active_diseases"],
+        "active_diseases": active_diseases,
         "disease_stats": result["disease_stats"],
-        "mask_png_base64": mask_png_base64,
+        "mask_png_base64": encode_mask(mask),
+        "disease_mask_png_base64": encode_mask(disease_mask),
     }
