@@ -1,3 +1,10 @@
+<dialog id="leaf-output-preview" class="output-preview" aria-labelledby="leaf-output-title">
+  <header class="output-preview-header">
+    <h2 id="leaf-output-title">Ảnh phân đoạn</h2>
+    <form method="dialog"><button type="submit" autofocus>Đóng</button></form>
+  </header>
+  <img alt="Ảnh đã tô vùng tổn thương">
+</dialog>
 <script>
 (() => {
   // Never evaluate file names, model output or other user-supplied content.
@@ -7,8 +14,38 @@
   const preview = artwork.querySelector("img");
   const illustration = preview.getAttribute("src");
   const caption = artwork.querySelector(".original-caption");
+  const root = document.getElementById("root");
+  const outputDialog = document.getElementById("leaf-output-preview");
+  const dialogImage = outputDialog.querySelector("img");
+  const zoomButton = document.createElement("button");
+  zoomButton.className = "comparison-zoom";
+  zoomButton.type = "button";
+  zoomButton.textContent = "Phóng to";
+  zoomButton.setAttribute("aria-label", "Phóng to ảnh phân đoạn");
+  zoomButton.setAttribute("aria-haspopup", "dialog");
+  zoomButton.setAttribute("aria-controls", outputDialog.id);
+
+  function openOutputPreview() {
+    const image = root.querySelector(".st-key-highlight_view img");
+    if (!image || outputDialog.open) return;
+    dialogImage.src = image.currentSrc || image.src;
+    zoomButton.focus({preventScroll: true});
+    outputDialog.showModal();
+  }
+
+  zoomButton.addEventListener("click", openOutputPreview);
+  root.addEventListener("click", event => {
+    if (event.target.matches(".st-key-highlight_view img")) openOutputPreview();
+  });
+  outputDialog.addEventListener("click", event => {
+    if (event.target === outputDialog) outputDialog.close();
+  });
+  outputDialog.addEventListener("close", () => dialogImage.removeAttribute("src"));
+
   const update = () => {
     const original = document.querySelector('.st-key-original_view img');
+    const outputFrame = root.querySelector('.st-key-highlight_view [data-testid="stImageContainer"]');
+    if (outputFrame && zoomButton.parentElement !== outputFrame) outputFrame.append(zoomButton);
     const source = original ? original.getAttribute("src") : illustration;
     if (preview.getAttribute("src") !== source) preview.setAttribute("src", source);
     preview.alt = original ? "Ảnh gốc" : "Lá ngô trong khung quét";
@@ -17,14 +54,15 @@
     document.querySelectorAll('[data-testid="stFileUploaderDropzone"]').forEach(zone => {
       // Streamlit 1.68 uses role=presentation with global ARIA attributes.
       if (zone.getAttribute("role") !== "group") zone.setAttribute("role", "group");
-      if (!zone.getAttribute("aria-label")) zone.setAttribute("aria-label", "Chọn ảnh lá ngô");
+      const pickerLabel = zone.closest(".st-key-change_batch") ? "Đổi bộ ảnh" : "Chọn ảnh lá ngô";
+      if (zone.getAttribute("aria-label") !== pickerLabel) zone.setAttribute("aria-label", pickerLabel);
       const input = zone.querySelector('input[type="file"]');
-      if (input && input.getAttribute("aria-label") !== "Chọn ảnh lá ngô") input.setAttribute("aria-label", "Chọn ảnh lá ngô");
+      if (input && input.getAttribute("aria-label") !== pickerLabel) input.setAttribute("aria-label", pickerLabel);
       zone.querySelectorAll("button").forEach(button => {
         const original = button.getAttribute("aria-label") || button.textContent || "";
         const label = /cancel|hủy|huỷ/i.test(original) ? "Hủy tải ảnh"
           : button.closest('[data-testid="stFileChipDeleteBtn"]') || /delete|remove|xóa/i.test(original)
-            ? "Xóa ảnh" : "Chọn ảnh";
+            ? "Xóa ảnh" : pickerLabel;
         // A real accessible name is needed: CSS-generated text is insufficient.
         if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
         if (button.dataset.leafUploadLabel !== label) button.dataset.leafUploadLabel = label;
@@ -39,7 +77,7 @@
       queueMicrotask(() => { queued = false; update(); });
     }
   });
-  observer.observe(document.getElementById("root"), {
+  observer.observe(root, {
     childList:true, subtree:true, attributes:true, attributeFilter:["src"]
   });
   window[key] = {apply:update, observer};

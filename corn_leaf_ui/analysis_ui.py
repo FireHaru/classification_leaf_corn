@@ -1,13 +1,14 @@
 """Vietnamese interface for corn leaf image analysis."""
+from dataclasses import dataclass
 from html import escape
 import logging
+from pathlib import Path
 
-import numpy as np
 import streamlit as st
 
-from images import decode_upload, validate_mask
-from inference import AnalysisInput, CLASS_NAMES, DISPLAY_NAMES, NoLeafDetectedError, analyze
-from result_views import lesion_overlay, pixel_statistics, validate_probabilities
+from images import decode_upload
+from inference import AnalysisInput, DISPLAY_NAMES, analyze
+from result_views import DISEASE_COLORS, ResultView, prepare_result
 
 ICONS = {
     "image": '''
@@ -55,210 +56,188 @@ def section_heading(text, icon_name, large=False):
 
 st.set_page_config(page_title="Lá ngô · Phân tích ảnh", page_icon="🌽", layout="wide")
 
-for key, default in {"source": None, "result": None, "status": "empty", "issue": "", "upload_epoch": 0}.items():
+
+@dataclass
+class BatchImage:
+    name: str
+    data: bytes
+    result: ResultView | None = None
+    issue: str = ""
+
+
+for key, default in {"batch": [], "upload_issues": [], "busy": False, "upload_epoch": 0}.items():
     if key not in st.session_state:
         st.session_state[key] = default
 
 
-def reset_result():
-    st.session_state.result = None
-    st.session_state.issue = ""
-
-
 def choose_upload(widget_key):
-    reset_result()
-    st.session_state.source = None
-    uploaded = st.session_state.get(widget_key)
-    if uploaded is None:
-        st.session_state.status = "empty"
+    uploaded = st.session_state[widget_key]
+    if not uploaded:
         return
-    try:
-        st.session_state.source = AnalysisInput(decode_upload(uploaded.getvalue(), uploaded.name), uploaded.name)
-        st.session_state.status = "ready"
-    except ValueError as exc:
-        st.session_state.issue = str(exc)
-        st.session_state.status = "error"
 
-
-def remove_image():
-    reset_result()
-    st.session_state.source = None
+    batch = []
+    issues = []
+    for file in uploaded:
+        data = file.getvalue()
+        try:
+            decode_upload(data, file.name)
+        except ValueError as exc:
+            issues.append(f"{file.name} — {exc}")
+        else:
+            batch.append(BatchImage(file.name, data))
+    st.session_state.batch = batch
+    st.session_state.upload_issues = issues
+    st.session_state.busy = False
+    # Each new selection replaces the displayed batch. Reset the native widget
+    # so it does not append already imported files to the next selection.
     st.session_state.upload_epoch += 1
-    st.session_state.status = "empty"
+
+
+def clear_batch():
+    st.session_state.batch = []
+    st.session_state.upload_issues = []
+    st.session_state.busy = False
+    st.session_state.upload_epoch += 1
 
 
 def start_analysis():
-    reset_result()
-    st.session_state.status = "loading"
+    for item in st.session_state.batch:
+        item.result = None
+        item.issue = ""
+    st.session_state.busy = True
 
 
+def analyze_batch(batch):
+    progress = st.progress(0.0, text="Đang phân tích ảnh…")
+    for index, item in enumerate(batch):
+        if item.result is not None or item.issue:
+            continue
+        progress.progress(index / len(batch), text=f"Đang phân tích ảnh {index + 1}/{len(batch)}…")
+        try:
+            image = decode_upload(item.data, item.name)
+            item.result = prepare_result(image, analyze(AnalysisInput(image, item.name)))
+        except ValueError as exc:
+            item.issue = str(exc)
+        except Exception:
+            logging.exception("Analysis failed")
+            item.issue = "Phân tích thất bại. Hãy thử lại hoặc chọn ảnh khác."
 
-def render_result(source, result):
-    # Validate model output before displaying it.
-    if (
-        result.disease_label not in CLASS_NAMES
-        or not np.isfinite(result.confidence)
-        or not 0 <= result.confidence <= 1
-    ):
-        raise ValueError("Kết quả phân loại không hợp lệ.")
+    st.session_state.busy = False
+    st.rerun()
 
-    validate_probabilities(
-        result.probabilities,
-        result.disease_label,
-        result.confidence,
-    )
 
-    mask = (
-        None
-        if result.segmentation_mask is None
-        else validate_mask(
-            result.segmentation_mask,
-            source.image,
-        )
-    )
+def format_percent(value):
+    return f"{value:.1f}%".replace(".", ",")
 
-    stats = (
-        None
-        if mask is None
-        else pixel_statistics(mask, source.image)
-    )
 
-    ratio = (
-        None
-        if stats is None
-        else stats["diseased_area_ratio"]
-    )
-
-    # Classification and disease area.
-    label_col, area_col = st.columns(2, gap="small")
-
-    with label_col:
-        with st.container(border=False, key="label_result"):
-            section_heading("Tình trạng lá", "tag")
-
-            st.metric(
-                "Tình trạng lá",
-                DISPLAY_NAMES[result.disease_label],
-                label_visibility="collapsed",
+def render_disease_table(diseases, colored):
+    section_heading("Bệnh phát hiện", "chart")
+    rows = []
+    for disease in diseases:
+        name = escape(DISPLAY_NAMES[disease.label])
+        if colored:
+            name = (
+                f'<span class="disease-swatch" style="background-color:rgb{DISEASE_COLORS[disease.label]}" '
+                f'aria-hidden="true"></span>{name}'
             )
-
-            english_label = result.disease_label.replace("_", " ")
-
-            st.html(
-                f'<p class="metric-note">'
-                f'({escape(english_label)})</p>'
-            )
-
-    with area_col:
-        with st.container(border=False, key="area_result"):
-            section_heading("Tỷ lệ vùng bệnh", "pie")
-
-            area_value = (
-                "Chưa xác định"
-                if ratio is None
-                else f"{ratio * 100:.1f}".replace(".", ",") + "%"
-            )
-
-            st.metric(
-                "Diện tích vùng bệnh",
-                area_value,
-                label_visibility="collapsed",
-            )
-
-            area_note = (
-                "Diện tích vùng bệnh trên toàn lá"
-                if ratio is not None
-                else "Chưa có mặt nạ phân đoạn."
-                if mask is None
-                else "Chưa xác định được phần lá."
-            )
-
-            st.html(
-                f'<p class="metric-note">{area_note}</p>'
-            )
-
-    # Segmentation overlay.
-    with st.container(border=False, key="highlight_view"):
-        section_heading(
-            "Vùng tổn thương (phân đoạn)",
-            "layers",
+        rows.append(
+            f'<tr><th scope="row">{name}</th>'
+            f'<td>{format_percent(disease.score_pct)}</td>'
+            f'<td>{format_percent(disease.area_pct)}</td></tr>'
         )
 
-        if mask is None:
-            st.info(
-                "Chưa có kết quả phân đoạn "
-                "để tô vùng tổn thương."
+    st.html(f'''
+        <table class="disease-table" aria-label="Kết quả từng bệnh">
+            <thead><tr><th scope="col">Tên bệnh</th><th scope="col">Điểm dự đoán</th>
+                <th scope="col">Diện tích trên lá</th></tr></thead>
+            <tbody>{''.join(rows)}</tbody>
+        </table>
+    ''')
+
+
+def render_result(item, index):
+    result = item.result
+    if result.output_png is not None:
+        st.download_button(
+            "Tải ảnh kết quả (PNG)", result.output_png,
+            file_name=f"{Path(item.name).stem}-ket-qua.png", mime="image/png",
+            key=f"download_{st.session_state.upload_epoch}_{index}",
+            icon=":material/download:", on_click="ignore", width="stretch",
+        )
+
+    disease_count = len(result.diseases)
+    leaf_status = DISPLAY_NAMES[result.label]
+    if disease_count > 1:
+        leaf_status = f"Phát hiện {disease_count} bệnh"
+
+    with st.container(border=False, key="label_result"):
+        section_heading("Tình trạng lá", "tag")
+        st.metric("Tình trạng lá", leaf_status, label_visibility="collapsed")
+        if result.no_detection:
+            st.html('<p class="metric-note">Trong nhóm bệnh mô hình hỗ trợ</p>')
+        elif disease_count <= 1:
+            english_label = result.label.replace("_", " ")
+            st.html(f'<p class="metric-note">({escape(english_label)})</p>')
+
+    with st.container(border=False, key="area_result"):
+        section_heading("Tỷ lệ vùng bệnh", "pie")
+        area_value = "Chưa xác định" if result.area_pct is None else format_percent(result.area_pct)
+        st.metric("Diện tích vùng bệnh", area_value, label_visibility="collapsed")
+        st.html(f'<p class="metric-note">{result.area_note}</p>')
+
+    if result.no_detection:
+        st.info("Mô hình kiểm tra ba bệnh gồm gỉ sắt thường, đốm lá xám và cháy lá. "
+                "Các dấu hiệu ngoài nhóm này cần được đánh giá riêng.")
+        return
+
+    if result.output_png is not None and not result.has_disease_mask:
+        st.html('<div class="legend"><i></i> Vùng bệnh</div>')
+    if result.output_png is not None and result.area_pct is None:
+        st.info("Không có phần lá trong kết quả phân đoạn nên chưa thể tính tỷ lệ vùng bệnh.")
+
+    if result.diseases:
+        render_disease_table(result.diseases, colored=result.has_disease_mask)
+        st.caption("Điểm dự đoán do mô hình tính cho từng bệnh. Tỷ lệ diện tích tính trên vùng lá đã xác định.")
+    else:
+        with st.expander("Thông tin bổ sung", icon=":material/info:"):
+            score = f"{result.confidence:.3f}".replace(".", ",")
+            st.html(
+                f'<div class="prediction-score">'
+                f'Điểm dự đoán của mô hình: <strong>{score}</strong></div>'
             )
+            st.caption("Điểm dự đoán do mô hình tính cho kết quả này.")
+
+
+def render_comparison(item):
+    original, processed = st.columns(2, gap="small")
+    with original, st.container(border=False, key="original_view"):
+        section_heading("Ảnh gốc", "image")
+        st.image(decode_upload(item.data, item.name), width="stretch", alt="Ảnh gốc")
+
+    with processed, st.container(border=False, key="highlight_view"):
+        section_heading("Ảnh phân đoạn", "layers")
+        result = item.result
+        if result is not None and result.output_png is not None:
+            st.image(result.output_png, width="stretch", output_format="PNG", alt="Ảnh đã tô vùng tổn thương")
         else:
-            st.image(
-                lesion_overlay(source.image, mask),
-                width="stretch",
-            )
-
-            st.html(
-                '<div class="legend">'
-                '<i></i> Vùng bệnh'
-                '</div>'
-            )
-
-    if mask is not None and ratio is None:
-        st.info(
-            "Không có phần lá trong kết quả phân đoạn "
-            "nên chưa thể tính tỷ lệ vùng bệnh."
-        )
-
-    # Additional information.
-    with st.expander(
-        "Thông tin bổ sung",
-        expanded=False,
-        icon=":material/info:",
-    ):
-        score = f"{result.confidence:.3f}".replace(".", ",")
-
-        st.html(
-            f'<div class="prediction-score">'
-            f'Điểm dự đoán của mô hình: '
-            f'<strong>{score}</strong>'
-            f'</div>'
-        )
-
-        st.caption(
-            "Lưu ý: Điểm dự đoán là giá trị do mô hình "
-            "tính toán, không phải xác suất kết quả đúng."
-        )
+            message = "Chờ kết quả phân tích"
+            if item.issue or result is not None:
+                message = "Chưa có ảnh phân đoạn"
+            st.html(f'<p class="comparison-placeholder">{message}</p>')
 
 
 def render_upload(busy=False):
     widget_key = f"upload_{st.session_state.upload_epoch}"
-    st.file_uploader("Chọn ảnh lá ngô", type=["jpg", "jpeg", "png"], key=widget_key,
+    st.file_uploader("Chọn ảnh lá ngô", type=["jpg", "jpeg", "png"], accept_multiple_files=True, key=widget_key,
                      on_change=choose_upload, args=(widget_key,), disabled=busy,
                      max_upload_size=10, label_visibility="collapsed")
 
 
-def render_actions(busy=False):
+def render_actions(count, busy):
     with st.container(key="image_actions"):
-
-        upload_col, remove_col = st.columns(
-            [3, 2],
-            gap="small",
-        )
-
-        with upload_col:
-            with st.container(key="change_image"):
-                render_upload(busy)
-
-        with remove_col:
-            st.button(
-                "Xóa ảnh",
-                key="remove",
-                icon=":material/delete:",
-                on_click=remove_image,
-                disabled=busy,
-                width="stretch",
-            )
-
+        label = "Phân tích ảnh" if count == 1 else f"Phân tích {count} ảnh"
         st.button(
-            "Đang phân tích…" if busy else "Phân tích ảnh",
+            "Đang phân tích…" if busy else label,
             key="analyze",
             type="primary",
             icon=":material/play_arrow:",
@@ -266,116 +245,94 @@ def render_actions(busy=False):
             on_click=start_analysis,
             width="stretch",
         )
+        with st.container(key="change_batch"):
+            render_upload(busy)
+        st.button(
+            "Xóa tất cả" if count > 1 else "Xóa ảnh",
+            key="remove",
+            icon=":material/delete:",
+            on_click=clear_batch,
+            disabled=busy,
+            width="stretch",
+        )
 
 
-def entry_workspace():
-    with st.container(key="entry_upload"):
-        render_upload()
-    if st.session_state.status == "error":
-        st.error(st.session_state.issue)
+def render_upload_issues():
+    if st.session_state.upload_issues:
+        st.error("Không tải được các tệp sau:")
+        for issue in st.session_state.upload_issues:
+            st.text(issue)
 
+
+def step_image(picker_key, direction):
+    index = st.session_state[picker_key] + direction
+    if 0 <= index < len(st.session_state.batch):
+        st.session_state[picker_key] = index
+
+
+def select_image(batch, busy):
+    if len(batch) == 1:
+        st.html(f'<p class="input-filename">{escape(batch[0].name)}</p>')
+        return 0
+
+    picker_key = f"image_picker_{st.session_state.upload_epoch}"
+    index = st.selectbox(
+        f"Ảnh đang xem · {len(batch)} ảnh", range(len(batch)),
+        format_func=lambda index: f"{index + 1}. {batch[index].name}",
+        key=picker_key, disabled=busy,
+    )
+    with st.container(key="image_navigation"):
+        previous, following = st.columns(2, gap="small")
+        with previous:
+            st.button("Trước", key="previous_image", icon=":material/chevron_left:",
+                      disabled=busy or index == 0, on_click=step_image, args=(picker_key, -1), width="stretch")
+        with following:
+            st.button("Sau", key="next_image", icon=":material/chevron_right:",
+                      disabled=busy or index == len(batch) - 1, on_click=step_image, args=(picker_key, 1), width="stretch")
+    if not busy:
+        finished = sum(item.result is not None for item in batch)
+        failed = sum(bool(item.issue) for item in batch)
+        if finished or failed:
+            summary = f"{finished}/{len(batch)} ảnh có kết quả"
+            if failed:
+                summary += f" · {failed} ảnh lỗi"
+            st.caption(summary)
+    return index
 
 
 def analysis_page():
-    source = st.session_state.source
-    status = st.session_state.status
-    busy = status == "loading"
-
-    if source is None:
-        entry_workspace()
+    batch = st.session_state.batch
+    busy = st.session_state.busy
+    if not batch:
+        with st.container(key="entry_upload"):
+            render_upload()
+            render_upload_issues()
         return
 
-    with st.container(
-        border=False,
-        key="analysis_workspace",
-    ):
-        left, right = st.columns(
-            [0.46, 0.54],
-            gap="medium",
-            vertical_alignment="top",
-        )
+    with st.container(border=False, key="analysis_workspace"):
+        left, center, right = st.columns([1, 4, 1.5], gap="small")
 
-        # LEFT: Original image and controls.
-        with left:
-            with st.container(
-                border=False,
-                key="input_panel",
-            ):
-                section_heading(
-                    "Ảnh đầu vào",
-                    "image",
-                    large=True,
-                )
+        with left, st.container(border=False, key="input_panel"):
+            section_heading("Ảnh đầu vào", "image", large=True)
+            index = select_image(batch, busy)
+            item = batch[index]
+            render_actions(len(batch), busy)
+            render_upload_issues()
 
-                with st.container(
-                    border=False,
-                    key="original_view",
-                ):
-                    st.image(
-                        source.image,
-                        width="stretch",
-                    )
+        with center, st.container(border=False, key="comparison_panel"):
+            render_comparison(item)
 
-                render_actions(busy)
-
-        # RIGHT: Prediction results.
-        with right:
-            with st.container(
-                border=False,
-                key="result_panel",
-            ):
-                section_heading(
-                    "Kết quả phân tích",
-                    "chart",
-                    large=True,
-                )
-
-                if status == "success":
-                    try:
-                        render_result(
-                            source,
-                            st.session_state.result,
-                        )
-
-                    except ValueError as exc:
-                        reset_result()
-                        st.session_state.issue = str(exc)
-                        st.session_state.status = "error"
-                        st.rerun()
-
-                elif status == "error":
-                    st.error(st.session_state.issue)
-
-                elif busy:
-                    with st.spinner(
-                        "Đang chuẩn bị kết quả…"
-                    ):
-                        try:
-                            st.session_state.result = analyze(
-                                source
-                            )
-                            st.session_state.status = "success"
-
-                        except NoLeafDetectedError as exc:
-                            st.session_state.issue = str(exc)
-                            st.session_state.status = "error"
-
-                        except Exception:
-                            logging.exception("Analysis failed")
-
-                            st.session_state.issue = (
-                                "Phân tích thất bại. "
-                                "Hãy thử lại hoặc chọn ảnh khác."
-                            )
-
-                            st.session_state.status = "error"
-
-                    st.rerun()
-
-                else:
-                    st.info(
-                        "Bấm Phân tích ảnh để xem kết quả."
-                    )
+        with right, st.container(border=False, key="result_panel"):
+            section_heading("Kết quả phân tích", "chart", large=True)
+            if busy:
+                analyze_batch(batch)
+            elif item.issue:
+                st.error(item.issue)
+            elif item.result is not None:
+                render_result(item, index)
+            else:
+                st.info("Bấm Phân tích ảnh để xem kết quả." if len(batch) == 1
+                        else "Phân tích tất cả ảnh đã chọn, rồi chọn từng ảnh để xem kết quả.")
 
 
 analysis_page()

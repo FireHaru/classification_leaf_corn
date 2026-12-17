@@ -26,7 +26,7 @@ class RevisedFlowTests(unittest.TestCase):
         with patch("inference.analyze", side_effect=AssertionError("must not run")):
             at.run()
         self.assertEqual(at.metric[0].value, DISPLAY_NAMES["Common_Rust"])
-        self.assertEqual(at.session_state["status"], "success")
+        self.assertIsNotNone(at.session_state["batch"][0].result)
         self.assertEqual(len(at.warning), 0)
         visible_text = " ".join(item.value for item in list(at.markdown) + list(at.caption))
         for phrase in ("mô phỏng", "minh họa", "tổng hợp", "trình diễn", "<footer>"):
@@ -39,9 +39,9 @@ class RevisedFlowTests(unittest.TestCase):
         self.assertEqual(at.metric[0].value, DISPLAY_NAMES["Common_Rust"])
         self.assertEqual(len(at.get("image")), 2)
         at.file_uploader[0].upload("own.png", test_ui.png_bytes(), "image/png").run()
-        self.assertIsNone(at.session_state["result"])
-        self.assertEqual(at.session_state["source"].name, "own.png")
-        self.assertEqual(at.session_state["status"], "ready")
+        (item,) = at.session_state["batch"]
+        self.assertIsNone(item.result)
+        self.assertEqual(item.name, "own.png")
         self.assertEqual(len(at.metric), 0)
         self.assertEqual(len(at.get("image")), 1)
 
@@ -64,7 +64,7 @@ class RevisedFlowTests(unittest.TestCase):
             at.button(key="analyze").click().run()
         self.assertEqual(at.metric[0].value, "Bệnh cháy lá")
         self.assertEqual(at.metric[1].value, "Chưa xác định")
-        self.assertEqual(at.session_state["status"], "success")
+        self.assertIsNotNone(at.session_state["batch"][0].result)
 
     def test_invalid_label_confidence_or_probabilities_show_no_prediction(self):
         for result in [AnalysisResult("imaginary", .9, None),
@@ -77,9 +77,9 @@ class RevisedFlowTests(unittest.TestCase):
                 with patch("inference.analyze", return_value=result):
                     at.button(key="analyze").click().run()
                 self.assertEqual(len(at.metric), 0)
-                self.assertEqual(at.session_state["status"], "error")
+                self.assertIsNone(at.session_state["batch"][0].result)
 
-    def test_main_result_shows_only_one_class_and_no_chart_table_or_confidence(self):
+    def test_legacy_result_shows_single_label_without_a_disease_table(self):
         at = self.app()
         self.show_prediction(at)
         text = " ".join(item.value for item in at.markdown)

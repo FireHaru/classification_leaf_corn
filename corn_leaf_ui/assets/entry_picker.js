@@ -5,11 +5,11 @@
   const root = document.getElementById("root");
   let pending = false;
 
-  function start(file) {
+  function start(files) {
     if (pending) return;
     pending = true;
     input.disabled = true;
-    status.textContent = "Đang mở ảnh…";
+    status.textContent = `Đang mở ${files.length} ảnh…`;
 
     function showRuntime() {
       observer.disconnect();
@@ -23,10 +23,10 @@
       if (!widget || widget.disabled) return;
       showRuntime();
       // The native uploader retains its normal change handler, validation
-      // and session ownership, whether the file came from the dialog or a drop.
+      // and session ownership, whether the files came from the dialog or a drop.
       try {
         const transfer = new DataTransfer();
-        transfer.items.add(file);
+        for (const file of files) transfer.items.add(file);
         widget.files = transfer.files;
         widget.dispatchEvent(new Event("change", { bubbles: true }));
       } catch {
@@ -58,7 +58,7 @@
   }
 
   input.addEventListener("change", () => {
-    if (input.files.length) start(input.files[0]);
+    if (input.files.length) start(Array.from(input.files));
   });
   for (const name of ["dragenter", "dragover"]) {
     picker.addEventListener(name, event => {
@@ -72,6 +72,6 @@
   picker.addEventListener("drop", event => {
     event.preventDefault();
     picker.classList.remove("dragging");
-    if (event.dataTransfer.files.length) start(event.dataTransfer.files[0]);
+    if (event.dataTransfer.files.length) start(Array.from(event.dataTransfer.files));
   });
 })();

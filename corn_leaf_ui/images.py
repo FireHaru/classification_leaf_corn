@@ -43,12 +43,12 @@ def decode_upload(data: bytes, name: str) -> Image.Image:
         raise ValueError("Không đọc được ảnh. Tệp có thể bị hỏng hoặc quá lớn.") from exc
 
 
-def validate_mask(mask: np.ndarray, image: Image.Image) -> np.ndarray:
+def validate_mask(mask: np.ndarray, image: Image.Image, labels=(0, 1, 2)) -> np.ndarray:
     mask = np.asarray(mask)
     if mask.ndim != 2 or mask.shape != (image.height, image.width):
         raise ValueError("Mặt nạ chưa cùng kích thước với ảnh gốc; không thể tô vùng bệnh chính xác.")
-    if not np.isin(mask, [0, 1, 2]).all():
-        raise ValueError("Mặt nạ chỉ được chứa nhãn 0, 1 và 2.")
+    if not np.isin(mask, labels).all():
+        raise ValueError("Mặt nạ chứa nhãn phân đoạn không hợp lệ.")
     return mask.astype(np.uint8, copy=False)
 
 

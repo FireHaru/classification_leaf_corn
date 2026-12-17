@@ -29,10 +29,11 @@
       <div class="entry-picker" role="group" aria-label="Chọn hoặc kéo thả ảnh lá ngô">
         <label class="pick-file">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3M7 8l5-5 5 5M4 14v6h16v-6"/></svg>
-          <span>Chọn ảnh (JPG, PNG)</span>
-          <input type="file" aria-label="Chọn ảnh" accept="image/jpeg,image/png,.jpg,.jpeg,.png">
+          <span>Chọn ảnh lá ngô</span>
+          <input type="file" aria-label="Chọn ảnh lá ngô" aria-describedby="upload-help"
+                 accept="image/jpeg,image/png,.jpg,.jpeg,.png" multiple>
         </label>
-        <small>10 MB · JPG, JPEG, PNG</small>
+        <small id="upload-help">Có thể chọn hoặc kéo thả nhiều ảnh · JPG, JPEG, PNG · 10 MB/ảnh</small>
         <p role="status" class="picker-status"></p>
       </div>
 

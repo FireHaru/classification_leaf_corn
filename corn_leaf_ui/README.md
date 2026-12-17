@@ -1,6 +1,6 @@
 # Lá ngô — Giao diện phân tích ảnh
 
-Ứng dụng Streamlit gửi ảnh lá ngô đến FastAPI và hiển thị kết quả phân loại, tỷ lệ diện tích vùng bệnh và ảnh tô vùng tổn thương.
+Ứng dụng Streamlit gửi ảnh lá ngô đến FastAPI và hiển thị tên, điểm dự đoán, tỷ lệ diện tích và vùng tô của từng bệnh phát hiện được.
 
 ## 1. Demo nhanh trên Windows
 
@@ -9,7 +9,7 @@ Nếu máy đã được chuẩn bị ở mục 3, không cần mở VS Code ho�
 1. Mở thư mục `classification_leaf_corn` bằng File Explorer.
 2. Nhấp đúp vào [`DEMO.bat`](../DEMO.bat).
 3. Trình duyệt tự mở tại [http://127.0.0.1:8501](http://127.0.0.1:8501/).
-4. Chọn ảnh lá ngô và bấm **Phân tích ảnh**.
+4. Chọn một hoặc nhiều ảnh lá ngô và bấm nút **Phân tích**.
 
 Giữ hai cửa sổ **Corn Leaf API** và **Corn Leaf UI** mở trong khi sử dụng. Có thể thu nhỏ chúng.
 
@@ -17,12 +17,14 @@ Giữ hai cửa sổ **Corn Leaf API** và **Corn Leaf UI** mở trong khi sử 
 
 ## 2. Sử dụng ứng dụng
 
-1. Chọn hoặc kéo thả ảnh JPG, JPEG hoặc PNG (tối đa 10 MB và 16 triệu pixel).
-2. Bấm **Phân tích ảnh** để xem tên bệnh, tỷ lệ diện tích vùng bệnh trên vùng lá tìm thấy và ảnh tô vùng tổn thương.
-3. Mở **Thông tin bổ sung** nếu muốn xem chi tiết.
-4. Bấm **Đổi ảnh** hoặc **Xóa ảnh** để thử ảnh khác. Nếu không tìm thấy vùng lá, thử ảnh rõ nét hơn.
+1. Chọn hoặc kéo thả một hay nhiều ảnh JPG, JPEG hoặc PNG. Mỗi ảnh tối đa 10 MB và 16 triệu pixel.
+2. Bấm nút **Phân tích** để xử lý tất cả ảnh đã chọn. Dùng nút **Trước**, **Sau** hoặc ô **Ảnh đang xem** để chuyển giữa các ảnh. Bảng kết quả hiển thị điểm dự đoán và phần trăm diện tích của từng bệnh trên vùng lá đã xác định.
+3. Bấm vào ảnh phân đoạn hoặc nút **Phóng to** để xem rõ vùng tổn thương. Bấm **Tải ảnh kết quả (PNG)** để lưu ảnh đang xem ở kích thước gốc. Màu cạnh tên bệnh khớp với vùng tô trên ảnh.
+4. Bấm **Đổi bộ ảnh** để thay các ảnh đang xem, hoặc **Xóa tất cả** để quay lại màn hình chọn ảnh. Nếu không tìm thấy vùng lá, thử ảnh rõ nét hơn.
 
 Khi kết thúc, nhấn `Ctrl+C` trong từng cửa sổ server để dừng ứng dụng.
+
+Mô hình kiểm tra ba bệnh gồm gỉ sắt thường, đốm lá xám và cháy lá. Khi cả ba bệnh đều dưới ngưỡng phát hiện, giao diện hiển thị **Chưa phát hiện bệnh** và để diện tích ở trạng thái **Chưa xác định**. Các dấu hiệu ngoài nhóm này cần được đánh giá riêng.
 
 ### Cho thiết bị khác thử qua mạng nội bộ
 
@@ -43,13 +45,11 @@ python -m venv .venv
 
 Sau khi cài đặt thành công, đóng PowerShell và quay lại mục 1. Những lần sử dụng tiếp theo chỉ cần nhấp đúp `DEMO.bat`.
 
-> Trong thời gian hai nhánh chưa tích hợp, launcher cũng hỗ trợ Backend nằm trong worktree `classification_leaf_corn_api` cùng cấp với repository UI. Nếu dùng cách này, cần cài dependencies từ cả requirements của Backend (trong worktree) và của UI vào `.venv` tại repository UI.
-
 ## 4. Kiểm tra trước buổi báo cáo
 
 - Dừng các server cũ, ngắt Internet rồi mở lại `DEMO.bat`.
 - Kiểm tra giao diện, tải ảnh thật và xác nhận kết quả phân tích hiển thị đầy đủ.
-- Thử đổi ảnh, xóa ảnh và mở thông tin bổ sung.
+- Thử chọn nhiều ảnh, chuyển giữa các kết quả và tải ảnh PNG. Thử đổi bộ ảnh và xóa ảnh.
 - Nếu cần demo qua LAN, kiểm tra riêng từ một thiết bị khác trên cùng mạng.
 
 Nếu có lỗi, kiểm tra cửa sổ server:
@@ -89,6 +89,12 @@ Set-Location corn_leaf_ui
 - UI: [localhost:8501](http://localhost:8501/).
 - API: [127.0.0.1:8000/docs](http://127.0.0.1:8000/docs), endpoint `POST /predict`.
 - UI mặc định gửi ảnh tới `http://127.0.0.1:8000/predict`. Nếu thay đổi địa chỉ API, đặt biến môi trường `CORN_PREDICTION_URL` thành URL đầy đủ của `/predict` trước khi khởi động Streamlit.
+
+### Dữ liệu đa bệnh từ API
+
+Phản hồi `status: ok` có `active_diseases` (danh sách bệnh vượt ngưỡng phát hiện) và `disease_stats` (gồm `multi_prob_pct` và `area_pct` cho từng bệnh). `disease_mask_png_base64` là PNG một kênh cùng kích thước với ảnh gửi lên. Pixel nằm ngoài lá mang mã 0, phần lá ngoài các vùng bệnh đã phát hiện mang mã 1, gỉ sắt thường mang mã 2, đốm lá xám mang mã 3 và cháy lá mang mã 4. API giữ trường `mask_png_base64` với mặt nạ gộp 0–2 để các phiên bản UI cũ tiếp tục đọc được.
+
+Khi tìm thấy lá và `active_diseases` rỗng, trường `label` mô tả kết quả trong nhóm bệnh hỗ trợ. Mã `Healthy` trong `disease_label` được giữ để tương thích với các phiên bản cũ. Ứng dụng dùng `active_diseases` để diễn giải kết quả phát hiện.
 
 ### Kiểm thử
 

@@ -176,8 +176,7 @@
     display: none !important;
 }
 
-/* Once an image is selected, Streamlit owns
-   the complete two-column workspace. */
+/* Once an image is selected, Streamlit owns the analysis workspace. */
 
 #leaf-page .analysis-layout:has(
     .st-key-analysis_workspace
@@ -189,6 +188,14 @@
     .st-key-analysis_workspace
 ) > #root.active {
     grid-column: 1 / -1;
+}
+
+#leaf-page .analysis-layout:has(.st-key-analysis_workspace) {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
 }
 
 /* 05 — FIRST IMAGE PICKER */
@@ -259,6 +266,7 @@
     margin-top: 8px;
     color: var(--muted);
     font-size: 14px;
+    text-align: center;
 }
 
 #leaf-page .entry-picker.dragging {
@@ -305,14 +313,41 @@
     display: none;
 }
 
-/* 07 — INPUT AND RESULT PANELS */
+/* 07 — ANALYSIS WORKSPACE */
+
+#leaf-page .st-key-analysis_workspace {
+    --analysis-padding: clamp(10px, 1.1vw, 18px);
+    --analysis-gap: 10px;
+    --comparison-heading-height: 26px;
+    --comparison-height: clamp(190px, 62vw, 540px);
+}
+
+#leaf-page .st-key-analysis_workspace
+    [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-input_panel),
+#leaf-page :is(.st-key-comparison_panel, .st-key-image_navigation) [data-testid="stHorizontalBlock"] {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(8px, 1vw, 16px);
+    align-items: start;
+}
+
+#leaf-page :is(.st-key-comparison_panel, .st-key-image_navigation) [data-testid="stHorizontalBlock"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+#leaf-page .st-key-analysis_workspace [data-testid="stColumn"] {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+}
 
 #leaf-page .st-key-input_panel,
+#leaf-page .st-key-comparison_panel,
 #leaf-page .st-key-result_panel {
     box-sizing: border-box;
 
     min-width: 0;
-    padding: clamp(16px, 1.4vw, 24px);
+    padding: var(--analysis-padding);
 
     border-radius: var(--radius);
     background: var(--panel);
@@ -322,6 +357,12 @@
 
 #leaf-page #root [data-testid="stVerticalBlock"] {
     gap: 14px;
+}
+
+#leaf-page #root :is(.st-key-input_panel, .st-key-comparison_panel, .st-key-result_panel),
+#leaf-page #root :is(.st-key-input_panel, .st-key-comparison_panel, .st-key-result_panel)
+    [data-testid="stVerticalBlock"] {
+    gap: var(--analysis-gap);
 }
 
 #leaf-page .panel-title,
@@ -362,21 +403,24 @@
 
 /* 08 — IMAGE FRAMES (native Streamlit images) */
 
-#leaf-page .st-key-original_view,
-#leaf-page .st-key-highlight_view {
-    min-width: 0;
-    width: 100%;
+#leaf-page .st-key-comparison_panel .result-section-title {
+    gap: 7px;
+    min-height: var(--comparison-heading-height);
+    line-height: 1.2;
 }
 
-/* Streamlit wraps st.image in several elements. Expand the width only.
-   Leave their heights and normal document flow intact. */
-#leaf-page :is(.st-key-original_view, .st-key-highlight_view)
+#leaf-page .st-key-comparison_panel .result-section-title svg {
+    width: 20px;
+    height: 20px;
+}
+
+#leaf-page .st-key-comparison_panel
     [data-testid="stFullScreenFrame"],
-#leaf-page :is(.st-key-original_view, .st-key-highlight_view)
+#leaf-page .st-key-comparison_panel
     [data-testid="stFullScreenFrame"] > div:has([data-testid="stImage"]),
-#leaf-page :is(.st-key-original_view, .st-key-highlight_view)
+#leaf-page .st-key-comparison_panel
     [data-testid="stImage"],
-#leaf-page :is(.st-key-original_view, .st-key-highlight_view)
+#leaf-page .st-key-comparison_panel
     [data-testid="stImageContainer"] {
     width: 100% !important;
     max-width: none !important;
@@ -385,34 +429,111 @@
     box-sizing: border-box;
 }
 
-#leaf-page :is(.st-key-original_view, .st-key-highlight_view)
-    [data-testid="stImage"],
-#leaf-page :is(.st-key-original_view, .st-key-highlight_view)
-    [data-testid="stImageContainer"] {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-}
-
-#leaf-page :is(.st-key-original_view, .st-key-highlight_view) img {
-    display: block;
-    width: auto !important;
-    max-width: 100% !important;
-    height: auto !important;
-    max-height: clamp(220px, 56vw, 460px) !important;
-    margin-inline: auto !important;
-    object-fit: contain;
-    object-position: center;
+#leaf-page .st-key-comparison_panel [data-testid="stImageContainer"],
+#leaf-page .comparison-placeholder {
+    background: rgba(245, 249, 247, .44);
     border-radius: 14px;
 }
+
+#leaf-page .st-key-comparison_panel img {
+    display: block;
+    width: 100% !important;
+    height: var(--comparison-height) !important;
+    max-height: none !important;
+    object-fit: contain;
+    object-position: center;
+}
+
+#leaf-page .comparison-placeholder {
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    height: var(--comparison-height);
+    margin: 0;
+    padding: 12px;
+    color: var(--muted);
+    text-align: center;
+}
+
+#leaf-page .st-key-highlight_view [data-testid="stImageContainer"] {
+    position: relative;
+}
+
+#leaf-page .st-key-highlight_view img { cursor: zoom-in; }
+
+.comparison-zoom,
+.output-preview button {
+    border: 1px solid rgba(255, 255, 255, .7);
+    border-radius: 10px;
+    padding: 7px 11px;
+    min-height: 40px;
+    color: var(--ink);
+    background: #f6fbf7;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.comparison-zoom {
+    position: absolute;
+    z-index: 1;
+    inset: 8px 8px auto auto;
+    box-shadow: var(--shadow);
+}
+
+.output-preview[open] {
+    box-sizing: border-box;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    width: min(94vw, 1600px);
+    height: 92dvh;
+    max-width: none;
+    max-height: none;
+    margin: auto;
+    padding: 0;
+    border: 1px solid #48665a;
+    border-radius: 18px;
+    background: #152720;
+    color: #f6fbf7;
+    font-family: LeafSans, "Source Sans Pro", "Segoe UI", sans-serif;
+}
+
+.output-preview::backdrop { background: rgba(10, 19, 15, .86); }
+
+.output-preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 14px;
+}
+
+.output-preview-header h2 { margin: 0; font-size: 18px; }
+
+.output-preview img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+}
+
+.output-preview button:focus-visible { outline: 3px solid #e0ba66; outline-offset: 2px; }
 
 /* 09 — ACTION BUTTONS */
 
 #leaf-page .st-key-image_actions {
-    padding: 8px clamp(0px, 1.5vw, 24px);
+    min-width: 0;
 }
 
-#leaf-page .stButton button {
+#leaf-page .input-filename {
+    color: var(--muted);
+    font-weight: 650;
+    overflow-wrap: anywhere;
+    margin: 0;
+}
+
+#leaf-page :is(.stButton, .stDownloadButton) button {
     min-height: 52px;
     width: 100%;
 
@@ -431,7 +552,7 @@
         box-shadow .18s ease;
 }
 
-#leaf-page .stButton button p {
+#leaf-page :is(.stButton, .stDownloadButton) button p {
     font-size: 17px;
     font-weight: 700;
 }
@@ -445,19 +566,31 @@
     color: white;
 }
 
-#leaf-page .stButton button[kind="secondary"] {
+#leaf-page :is(.stButton, .stDownloadButton) button[kind="secondary"] {
     background: rgba(250,253,251,0.85);
     color: var(--ink);
     border-color: rgba(255,255,255,0.7);
 }
 
-#leaf-page .stButton button[kind="secondary"] p {
+#leaf-page :is(.stButton, .stDownloadButton) button[kind="secondary"] p {
     color: var(--ink);
 }
 
 #leaf-page .stButton button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+}
+
+#leaf-page .st-key-image_navigation .stButton button {
+    min-height: 40px;
+    padding: 4px;
+    gap: 2px;
+    border-radius: 10px;
+}
+
+#leaf-page .st-key-image_navigation .stButton button p {
+    font-size: 14px;
+    white-space: nowrap;
 }
 
 #leaf-page button:focus-visible {
@@ -477,12 +610,12 @@
 }
 
 #leaf-page [data-testid="stFileUploaderFile"],
-#leaf-page .st-key-change_image [data-testid="stFileChip"] {
+#leaf-page :is(.st-key-change_batch, .st-key-entry_upload) [data-testid="stFileChip"] {
     display: none;
 }
 
 #leaf-page [data-testid="stFileUploaderDropzone"]
-    button[data-leaf-upload-label="Chọn ảnh"] {
+    button:is([data-leaf-upload-label="Chọn ảnh lá ngô"], [data-leaf-upload-label="Đổi bộ ảnh"]) {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -503,12 +636,12 @@
 }
 
 #leaf-page [data-testid="stFileUploaderDropzone"]
-    button[data-leaf-upload-label="Chọn ảnh"] > * {
+    button:is([data-leaf-upload-label="Chọn ảnh lá ngô"], [data-leaf-upload-label="Đổi bộ ảnh"]) > * {
     display: none;
 }
 
 #leaf-page [data-testid="stFileUploaderDropzone"]
-    button[data-leaf-upload-label="Chọn ảnh"]::before {
+    button:is([data-leaf-upload-label="Chọn ảnh lá ngô"], [data-leaf-upload-label="Đổi bộ ảnh"])::before {
     content: "";
 
     display: inline-block;
@@ -523,15 +656,21 @@
 }
 
 #leaf-page [data-testid="stFileUploaderDropzone"]
-    button[data-leaf-upload-label="Chọn ảnh"]::after {
-    content: "Chọn ảnh (JPG, PNG)";
+    button:is([data-leaf-upload-label="Chọn ảnh lá ngô"], [data-leaf-upload-label="Đổi bộ ảnh"])::after {
+    content: attr(data-leaf-upload-label);
     font-size: 16px;
     font-weight: 700;
 }
 
-#leaf-page .st-key-change_image
+#leaf-page .st-key-change_batch
     [data-testid="stFileUploaderDropzoneInstructions"] {
     display: none;
+}
+
+#leaf-page .st-key-change_batch [data-testid="stFileUploaderDropzone"] {
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
 }
 
 #leaf-page .st-key-entry_upload
@@ -554,8 +693,7 @@
 #leaf-page .st-key-area_result {
     box-sizing: border-box;
 
-    padding: 16px 20px;
-    min-height: 132px;
+    padding: 10px 12px;
 
     border-radius: var(--card-radius);
     box-shadow: var(--shadow);
@@ -573,7 +711,7 @@
 #leaf-page [data-testid="stMetricValue"] {
     color: var(--ink);
 
-    font-size: clamp(25px, 2.1vw, 38px);
+    font-size: clamp(21px, 1.6vw, 30px);
     font-weight: 800;
     line-height: 1.15;
 
@@ -591,23 +729,56 @@
 
 #leaf-page .st-key-area_result
     [data-testid="stMetricValue"] {
-    font-size: clamp(28px, 3vw, 48px);
+    font-size: clamp(25px, 2vw, 36px);
 }
 
 #leaf-page .metric-note {
     margin: 0;
     color: var(--muted);
-    font-size: 16px;
+    font-size: 14px;
     line-height: 1.35;
 }
 
 /* 12 — SEGMENTATION OVERLAY AND LEGEND */
 
-#leaf-page .st-key-highlight_view {
-    position: relative;
+#leaf-page .disease-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    border-radius: var(--card-radius);
+    background: rgba(250, 253, 251, .82);
+    color: var(--ink);
+    font-size: 14px;
 }
 
-/* Only the orange mask is generated by the current UI. */
+#leaf-page .disease-table :is(th, td) {
+    padding: 8px 7px;
+    text-align: left;
+    line-height: 1.25;
+}
+
+#leaf-page .disease-table thead th {
+    color: var(--muted);
+}
+
+#leaf-page .disease-table tbody :is(th, td) {
+    border-top: 1px solid rgba(24, 59, 39, .14);
+}
+
+#leaf-page .disease-table tr > :not(:first-child) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+#leaf-page .disease-swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-inline-end: 6px;
+    border-radius: 3px;
+    vertical-align: baseline;
+}
+
 #leaf-page .legend {
     display: flex;
     align-items: center;
@@ -674,34 +845,22 @@
     color: var(--muted);
 }
 
-/* 14 — DESKTOP: one fixed workspace, two equal panels
-   Layout dimensions are derived directly from the viewport and header rows.
-   No container-type, cqh, flex:1 on image ancestors or 100% image heights.
-   Each image occupies a definite slot; buttons and result sections stay in flow.
-*/
+/* 14 — DESKTOP */
 @media (min-width: 901px) {
     #leaf-page .page-width {
+        --shell-height: 90svh;
         --shell-pad: clamp(16px, 1.4vw, 24px);
         --brand-h: 30px;
         --heading-h: 70px;
         --shell-gap: 10px;
-        --panel-pad: clamp(14px, 1.2vw, 20px);
-        --panel-gap: 8px;
-        --control-h: 48px;
-        /* Outer height minus border, padding, fixed header and row gaps. */
-        --panel-h: calc(90svh - 2px - 2 * var(--shell-pad)
+        --panel-h: calc(var(--shell-height) - 2px - 2 * var(--shell-pad)
             - var(--brand-h) - var(--heading-h) - 2 * var(--shell-gap));
-        /* Reserve the non-image controls/labels before assigning image slots. */
-        --input-image-h: max(140px, calc(var(--panel-h)
-            - 2 * var(--panel-pad) - 164px));
-        --result-image-h: max(140px, calc(var(--panel-h)
-            - 2 * var(--panel-pad) - 310px));
 
         width: 91%;
         max-width: 1800px;
-        height: 90svh;
-        min-height: 90svh;
-        max-height: 90svh;
+        height: var(--shell-height);
+        min-height: var(--shell-height);
+        max-height: var(--shell-height);
         margin: 5svh auto;
         padding: var(--shell-pad);
         display: grid;
@@ -736,8 +895,10 @@
         overflow-x: hidden;
         overflow-y: auto; /* fallback for short windows, not normal content */
     }
-    #leaf-page .analysis-layout:has(.st-key-analysis_workspace) {
-        grid-template-columns: minmax(0, 1fr);
+    #leaf-page .page-width:has(.st-key-analysis_workspace) {
+        --shell-height: 94svh;
+        width: 96%;
+        margin-block: 3svh;
     }
     #leaf-page .entry-art,
     #leaf-page .entry-picker {
@@ -746,33 +907,8 @@
         min-height: 0;
     }
 
-    /* Only the two actual keyed panels have a fixed height. The children
-       retain native block/flex layout so the image cannot overlap controls. */
-    #leaf-page #root .st-key-input_panel,
-    #leaf-page #root .st-key-result_panel {
-        box-sizing: border-box;
-        height: var(--panel-h) !important;
-        min-height: var(--panel-h) !important;
-        max-height: var(--panel-h) !important;
-        padding: var(--panel-pad);
-        overflow-x: hidden;
-        overflow-y: auto; /* only a panel scrolls if optional details are opened */
-        display: flex;
-        flex-direction: column;
-        gap: var(--panel-gap);
-    }
-    #leaf-page #root :is(.st-key-input_panel, .st-key-result_panel)
-        [data-testid="stVerticalBlock"],
-    #leaf-page #root .st-key-highlight_view {
-        gap: var(--panel-gap);
-    }
-    /* Native wrappers must not shrink below their real content. */
-    #leaf-page #root :is(.st-key-input_panel, .st-key-result_panel)
-        > [data-testid="stLayoutWrapper"] {
-        flex-shrink: 0;
-    }
     #leaf-page .panel-title {
-        font-size: clamp(22px, 1.65vw, 28px) !important;
+        font-size: clamp(19px, 1.45vw, 25px) !important;
         line-height: 1.2;
     }
     #leaf-page .result-section-title {
@@ -780,84 +916,57 @@
         line-height: 1.25;
     }
 
-    /* Directly size only the rendered images. Their ancestors grow naturally. */
-    #leaf-page .st-key-original_view img {
-        height: var(--input-image-h) !important;
-        max-height: var(--input-image-h) !important;
-    }
-    #leaf-page .st-key-highlight_view img {
-        height: var(--result-image-h) !important;
-        max-height: var(--result-image-h) !important;
-    }
-
-    /* The control group is last in the input panel. Push it to the bottom
-       when the Streamlit container exposes it as a direct layout item. */
-    #leaf-page .st-key-input_panel > .st-key-image_actions,
-    #leaf-page .st-key-input_panel > [data-testid="stLayoutWrapper"]:has(.st-key-image_actions) {
-        margin-top: auto;
-        flex-shrink: 0;
-    }
-    #leaf-page .st-key-image_actions {
-        padding: 4px clamp(4px, 1.5vw, 24px);
-    }
     #leaf-page .st-key-image_actions .stButton button,
-    #leaf-page .st-key-change_image [data-testid="stFileUploaderDropzone"]
-        button[data-leaf-upload-label="Chọn ảnh"] {
-        min-height: var(--control-h);
-        padding-block: 7px;
+    #leaf-page .st-key-result_panel .stDownloadButton button,
+    #leaf-page .st-key-change_batch [data-testid="stFileUploaderDropzone"]
+        button[data-leaf-upload-label="Đổi bộ ảnh"] {
+        min-height: 46px;
+        padding: 7px 10px;
     }
-    #leaf-page .st-key-image_actions .stButton button p {
-        font-size: clamp(14px, 1.05vw, 17px);
+    #leaf-page :is(.st-key-image_actions .stButton, .st-key-result_panel .stDownloadButton) button p {
+        font-size: clamp(14px, 1.04vw, 17px);
     }
-    #leaf-page .st-key-change_image [data-testid="stFileUploaderDropzone"]
-        button[data-leaf-upload-label="Chọn ảnh"]::after {
+    #leaf-page .st-key-change_batch [data-testid="stFileUploaderDropzone"]
+        button[data-leaf-upload-label="Đổi bộ ảnh"]::after {
         font-size: clamp(13px, 1vw, 16px);
     }
-    #leaf-page .st-key-change_image [data-testid="stFileUploaderDropzone"] {
-        min-width: 0;
-        width: 100%;
-    }
-    #leaf-page .st-key-change_image [data-testid="stFileUploaderDropzone"]
-        button[data-leaf-upload-label="Chọn ảnh"]:disabled {
+    #leaf-page .st-key-change_batch [data-testid="stFileUploaderDropzone"]
+        button[data-leaf-upload-label="Đổi bộ ảnh"]:disabled {
         opacity: .5;
         cursor: not-allowed;
     }
 
-    /* Keep the two metric cards visually aligned. Let long real labels wrap. */
-    #leaf-page .st-key-label_result,
-    #leaf-page .st-key-area_result {
-        min-height: clamp(110px, 8.1vw, 134px);
-        padding: 10px 16px;
+}
+
+#leaf-page #root :is(.st-key-label_result, .st-key-area_result) {
+    gap: 5px;
+}
+
+@media (min-width: 1101px) {
+    #leaf-page .st-key-analysis_workspace {
+        --comparison-height: max(1px, calc(var(--panel-h) - 2px - 2 * var(--analysis-padding)
+            - var(--comparison-heading-height) - var(--analysis-gap)));
     }
-    #leaf-page #root :is(.st-key-label_result, .st-key-area_result),
-    #leaf-page #root :is(.st-key-label_result, .st-key-area_result)
-        [data-testid="stVerticalBlock"] {
-        gap: 5px;
+    #leaf-page .st-key-analysis_workspace
+        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-input_panel) {
+        grid-template-columns: minmax(168px, 1fr) minmax(0, 3.9fr) minmax(245px, 1.55fr);
     }
-    #leaf-page [data-testid="stMetricValue"] {
-        font-size: clamp(23px, 2vw, 35px);
-        line-height: 1.12;
+    #leaf-page :is(.st-key-input_panel, .st-key-comparison_panel, .st-key-result_panel) {
+        min-height: var(--panel-h);
+        max-height: var(--panel-h);
     }
-    #leaf-page .st-key-area_result [data-testid="stMetricValue"] {
-        font-size: clamp(28px, 2.6vw, 44px);
+    #leaf-page :is(.st-key-input_panel, .st-key-result_panel) {
+        overflow-x: hidden;
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+        scrollbar-width: thin;
     }
-    #leaf-page .metric-note { font-size: 15px; line-height: 1.25; }
-    /* Keep the collapsed disclosure aligned with the bottom of the panel. */
-    #leaf-page .st-key-result_panel > [data-testid="stExpander"],
-    #leaf-page .st-key-result_panel > [data-testid="stLayoutWrapper"]:has([data-testid="stExpander"]) {
-        margin-top: auto;
-        flex-shrink: 0;
-    }
-    #leaf-page .st-key-result_panel [data-testid="stExpander"] summary {
-        min-height: 42px;
-        padding: 8px 14px;
-    }
-    #leaf-page .st-key-result_panel [data-testid="stExpander"] summary p {
-        font-size: clamp(16px, 1.2vw, 19px);
+    #leaf-page .st-key-result_panel .disease-table {
+        font-size: clamp(13px, .9vw, 15px);
     }
 }
 
-/* 15 — NARROW SCREENS: normal page scrolling, no fixed heights */
+/* 15 — NARROW SCREENS */
 @media (max-width: 900px) {
     #leaf-page .page-width {
         width: calc(100% - 24px);
@@ -866,19 +975,12 @@
         padding: 16px;
         border-radius: 22px;
     }
+    #leaf-page .page-width:has(.st-key-analysis_workspace) {
+        height: calc(100svh - 24px);
+        display: grid;
+        grid-template-rows: auto auto minmax(0, 1fr);
+    }
     #leaf-page .analysis-layout { grid-template-columns: minmax(0, 1fr); }
-    #leaf-page .st-key-analysis_workspace
-        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-input_panel) {
-        display: flex !important;
-        flex-direction: column;
-        flex-wrap: nowrap;
-    }
-    #leaf-page .st-key-analysis_workspace
-        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-input_panel)
-        > [data-testid="stColumn"] {
-        flex: 1 1 100% !important;
-        width: 100% !important;
-    }
     #leaf-page .entry-art { height: clamp(220px, 55vw, 400px); }
     #leaf-page .entry-heading h1 { font-size: 29px; }
     #leaf-page .entry-heading p { font-size: 15px; }
@@ -886,17 +988,7 @@
 }
 
 @media (max-width: 480px) {
-    #leaf-page .st-key-image_actions [data-testid="stHorizontalBlock"] {
-        display: flex !important;
-        flex-direction: column;
-        flex-wrap: nowrap;
-    }
-    #leaf-page .st-key-image_actions [data-testid="stColumn"] {
-        width: 100% !important;
-        flex: 1 1 100% !important;
-    }
-    #leaf-page .st-key-label_result,
-    #leaf-page .st-key-area_result { min-height: 110px; padding: 12px; }
+    #leaf-page .st-key-comparison_panel .result-section-title svg { display: none; }
     #leaf-page .panel-title { font-size: 22px !important; }
 }
 
@@ -1001,7 +1093,7 @@
 }
 #leaf-page .analysis-layout:has(> .photo-guide-panel):not(:has(.st-key-analysis_workspace))
     .st-key-entry_upload [data-testid="stFileUploaderDropzone"]
-    button[data-leaf-upload-label="Chọn ảnh"] {
+    button[data-leaf-upload-label="Chọn ảnh lá ngô"] {
     width: auto;
     min-height: clamp(34px, 2.5vw, 42px);
     max-width: 100%;
@@ -1011,7 +1103,7 @@
 }
 #leaf-page .analysis-layout:has(> .photo-guide-panel):not(:has(.st-key-analysis_workspace))
     .st-key-entry_upload [data-testid="stFileUploaderDropzone"]
-    button[data-leaf-upload-label="Chọn ảnh"]::after {
+    button[data-leaf-upload-label="Chọn ảnh lá ngô"]::after {
     font-size: clamp(12px, .88vw, 15px);
 }
 
