@@ -96,7 +96,7 @@ class AppFlowTests(unittest.TestCase):
             self.assertEqual(len(at.warning), 0)
             self.assertEqual(at.metric[0].value, DISPLAY_NAMES[label])
             self.assertEqual(len(at.metric), 2)
-            self.assertFalse(any(button.key == "analyze" for button in at.button))
+            self.assertFalse(at.button(key="analyze").disabled)
             self.assertEqual(at.metric[1].value == "0,0%", label == "Healthy")
 
     def test_removing_and_replacing_image_clears_old_results(self):
@@ -175,6 +175,26 @@ class AppFlowTests(unittest.TestCase):
         self.assertEqual(at.session_state["status"], "error")
         self.assertIn("kích thước", at.error[0].value)
         self.assertEqual(len(at.metric), 0)
+
+    def test_can_analyze_again_after_success(self):
+        at = self.app()
+        self.show_prediction(at)
+
+        with patch(
+            "inference.analyze",
+            return_value=AnalysisResult("Healthy", .95, None),
+        ):
+            at.button(key="analyze").click().run()
+
+        self.assertEqual(
+            at.session_state["status"],
+            "success",
+        )
+
+        self.assertEqual(
+            at.metric[0].value,
+            DISPLAY_NAMES["Healthy"],
+        )
 
 
 if __name__ == "__main__":
