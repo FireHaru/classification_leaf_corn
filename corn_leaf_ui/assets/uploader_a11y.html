@@ -1,0 +1,116 @@
+<dialog id="leaf-output-preview" class="output-preview" aria-labelledby="leaf-output-title">
+  <header class="output-preview-header">
+    <h2 id="leaf-output-title">Ảnh phân đoạn</h2>
+    <form method="dialog"><button type="submit" autofocus>Đóng</button></form>
+  </header>
+  <img alt="Ảnh đã tô vùng tổn thương">
+</dialog>
+<script>
+(() => {
+  // Never evaluate file names, model output or other user-supplied content.
+  const key = "__cornLeafWorkspaceV2";
+  if (window[key]) { window[key].apply(); return; }
+  const artwork = document.querySelector(".entry-art");
+  const preview = artwork.querySelector("img");
+  const illustration = preview.getAttribute("src");
+  const caption = artwork.querySelector(".original-caption");
+  const root = document.getElementById("root");
+  const outputDialog = document.getElementById("leaf-output-preview");
+  const dialogImage = outputDialog.querySelector("img");
+  const imageShortcuts = new Map([
+    ["ArrowLeft", ["previous_image", "←"]],
+    ["ArrowRight", ["next_image", "→"]],
+  ]);
+  const zoomButton = document.createElement("button");
+  zoomButton.className = "comparison-zoom";
+  zoomButton.type = "button";
+  zoomButton.textContent = "Phóng to";
+  zoomButton.setAttribute("aria-label", "Phóng to ảnh phân đoạn");
+  zoomButton.setAttribute("aria-haspopup", "dialog");
+  zoomButton.setAttribute("aria-controls", outputDialog.id);
+
+  function openOutputPreview() {
+    const image = root.querySelector(".st-key-highlight_view img");
+    if (!image || outputDialog.open) return;
+    dialogImage.src = image.currentSrc || image.src;
+    zoomButton.focus({preventScroll: true});
+    outputDialog.showModal();
+  }
+
+  zoomButton.addEventListener("click", openOutputPreview);
+  root.addEventListener("click", event => {
+    if (event.target.matches(".st-key-highlight_view img")) openOutputPreview();
+  });
+  outputDialog.addEventListener("click", event => {
+    if (event.target === outputDialog) outputDialog.close();
+  });
+  outputDialog.addEventListener("close", () => dialogImage.removeAttribute("src"));
+
+  function navigationButton(key) {
+    return root.querySelector(`.st-key-image_navigation .st-key-${key} button`);
+  }
+
+  document.addEventListener("keydown", event => {
+    const shortcut = imageShortcuts.get(event.key);
+    if (!shortcut || event.defaultPrevented || event.repeat || event.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || outputDialog.open) return;
+
+    const target = event.target;
+    if (target instanceof Element && (target.isContentEditable ||
+        target.closest('input, textarea, select, [role="combobox"], [role="listbox"]'))) return;
+
+    const button = navigationButton(shortcut[0]);
+    if (!button || button.disabled) return;
+    event.preventDefault();
+    button.click();
+  });
+
+  const update = () => {
+    const original = document.querySelector('.st-key-original_view img');
+    const outputFrame = root.querySelector('.st-key-highlight_view [data-testid="stImageContainer"]');
+    if (outputFrame && zoomButton.parentElement !== outputFrame) outputFrame.append(zoomButton);
+    for (const [shortcut, [key, arrow]] of imageShortcuts) {
+      const button = navigationButton(key);
+      if (button) {
+        button.setAttribute("aria-keyshortcuts", shortcut);
+        button.title = `Phím ${arrow}`;
+      }
+    }
+    const source = original ? original.getAttribute("src") : illustration;
+    if (preview.getAttribute("src") !== source) preview.setAttribute("src", source);
+    preview.alt = original ? "Ảnh gốc" : "Lá ngô trong khung quét";
+    artwork.classList.toggle("has-original", Boolean(original));
+    caption.hidden = !original;
+    document.querySelectorAll('[data-testid="stFileUploaderDropzone"]').forEach(zone => {
+      // Streamlit 1.68 uses role=presentation with global ARIA attributes.
+      if (zone.getAttribute("role") !== "group") zone.setAttribute("role", "group");
+      const pickerLabel = zone.closest(".st-key-change_batch") ? "Đổi bộ ảnh" : "Chọn ảnh lá ngô";
+      if (zone.getAttribute("aria-label") !== pickerLabel) zone.setAttribute("aria-label", pickerLabel);
+      const input = zone.querySelector('input[type="file"]');
+      if (input && input.getAttribute("aria-label") !== pickerLabel) input.setAttribute("aria-label", pickerLabel);
+      zone.querySelectorAll("button").forEach(button => {
+        const original = button.getAttribute("aria-label") || button.textContent || "";
+        const label = /cancel|hủy|huỷ/i.test(original) ? "Hủy tải ảnh"
+          : button.closest('[data-testid="stFileChipDeleteBtn"]') || /delete|remove|xóa/i.test(original)
+            ? "Xóa ảnh" : pickerLabel;
+        // A real accessible name is needed: CSS-generated text is insufficient.
+        if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
+        if (button.dataset.leafUploadLabel !== label) button.dataset.leafUploadLabel = label;
+      });
+    });
+  };
+  let queued = false;
+  const observer = new MutationObserver(records => {
+    if (!records.some(record => record.type === "attributes" || record.addedNodes.length || record.removedNodes.length)) return;
+    if (!queued) {
+      queued = true;
+      queueMicrotask(() => { queued = false; update(); });
+    }
+  });
+  observer.observe(root, {
+    childList:true, subtree:true, attributes:true, attributeFilter:["src"]
+  });
+  window[key] = {apply:update, observer};
+  update();
+})();
+</script>

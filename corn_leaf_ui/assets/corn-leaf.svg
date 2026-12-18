@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="280" viewBox="0 0 420 280" fill="none">
+  <!-- Decorative botanical drawing. Not a dataset image or model result. -->
+  <path d="M49 212A126 126 0 0 1 284 90" stroke="#C8D4BC" stroke-width="1.5"/>
+  <path d="M74 222A99 99 0 0 1 263 113" stroke="#D9E1CE"/>
+  <g fill="#B7C6A5">
+    <circle cx="333" cy="75" r="2"/><circle cx="347" cy="75" r="2"/><circle cx="361" cy="75" r="2"/>
+    <circle cx="333" cy="89" r="2"/><circle cx="347" cy="89" r="2"/><circle cx="361" cy="89" r="2"/>
+    <circle cx="333" cy="103" r="2"/><circle cx="347" cy="103" r="2"/><circle cx="361" cy="103" r="2"/>
+  </g>
+  <path d="M218 264C222 219 231 163 235 98" stroke="#456B43" stroke-width="4" stroke-linecap="round"/>
+  <path d="M226 201C174 201 95 183 57 115C120 118 199 140 226 201Z" fill="#819968"/>
+  <path d="M226 201C177 177 124 145 64 118" stroke="#B8C8A1" stroke-width="1.5"/>
+  <path d="M191 182L159 147M162 168L136 138M132 151L110 130M196 185L156 185M166 169L124 171M138 154L101 154" stroke="#A8BC91"/>
+  <path d="M229 174C215 119 241 65 311 29C304 103 280 153 229 174Z" fill="#2D6448"/>
+  <path d="M229 174C252 124 282 72 306 35" stroke="#C2D2AC" stroke-width="1.5"/>
+  <path d="M242 145L237 117M254 120L250 88M266 98L266 68M278 77L281 54M241 146L270 133M253 122L286 103M266 99L297 79M278 77L303 60" stroke="#70926D"/>
+  <path d="M221 236C248 191 315 163 382 166C342 219 278 244 221 236Z" fill="#497B53"/>
+  <path d="M222 236C268 207 324 181 375 169" stroke="#BDD0A2" stroke-width="1.5"/>
+  <path d="M254 216L264 195M281 202L296 180M309 190L328 170M255 216L285 229M283 202L317 214M309 190L340 197M335 179L356 183" stroke="#84A273"/>
+  <path d="M232 111L227 74M230 93L215 77M229 83L239 65M228 75L221 58" stroke="#B29A53" stroke-width="2" stroke-linecap="round"/>
+  <path d="M68 260H351" stroke="#C8D4BC"/>
+  <circle cx="68" cy="260" r="3" fill="#B29A53"/>
+</svg>

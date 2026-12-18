@@ -82,6 +82,7 @@ if "cls_model" not in globals() or need_load_seg:
 SEG_CLASSES = ("Background", "Healthy_Leaf", "Common_Rust", "Gray_Leaf_Spot", "Blight")
 DISEASE_CLASSES = ("Common_Rust", "Gray_Leaf_Spot", "Blight")
 DISEASE_TO_SEG = {"Common_Rust": 2, "Gray_Leaf_Spot": 3, "Blight": 4}
+MIN_LEAF_COVERAGE = 0.035
 DISEASE_COLORS = {
     "Common_Rust": (255, 110, 20),      # Cam sáng
     "Gray_Leaf_Spot": (255, 210, 0),    # Vàng hổ phách
@@ -182,7 +183,15 @@ def filter_main_leaves(
             "sharpness": float(np.percentile(grad_energy_s[comp_s], 90)) if comp_s.any() else 0.0,
         })
 
-    valid_cands = [c for c in candidates if c["area_ratio"] >= min_area_ratio and c["rel_area"] >= min_rel_area] or [max(candidates, key=lambda c: c["area_s"])]
+    valid_cands = [
+        c for c in candidates
+        if c["area_ratio"] >= min_area_ratio
+        and c["rel_area"] >= min_rel_area
+        and c["mean_prob"] >= min_mean_leaf_prob
+    ]
+    if not valid_cands:
+        return np.zeros((h, w), dtype=bool), [], []
+
     max_sharp = max(c["sharpness"] for c in valid_cands) + 1e-8
     primary = max(valid_cands, key=lambda c: c["area_s"] * (c["sharpness"] + 1e-4))
 
@@ -238,12 +247,15 @@ def filter_main_leaves(
         main_leaf_mask = main_s
 
     fin_cc, n_fin = ndi.label(main_leaf_mask, structure=struct)
-    if n_fin > 1:
-        fin_areas = ndi.sum(np.ones_like(fin_cc, dtype=np.int64), fin_cc, index=range(1, n_fin + 1))
+    if n_fin:
         min_fin_px = max(32, int(min_area_ratio * total_px))
-        keep_fin = [i + 1 for i, a in enumerate(fin_areas) if a >= min_fin_px]
-        if keep_fin:
-            main_leaf_mask = np.isin(fin_cc, keep_fin)
+        keep_fin = np.bincount(fin_cc.ravel()) >= min_fin_px
+        keep_fin[0] = False
+        main_leaf_mask = keep_fin[fin_cc]
+
+    if main_leaf_mask.mean() < MIN_LEAF_COVERAGE:
+        main_leaf_mask.fill(False)
+        kept = []
 
     return main_leaf_mask, kept, rejected
 
@@ -386,8 +398,11 @@ def predict_corn_leaf(image_path, use_tta=True):
     lesion_px = int(lesion_mask.sum())
     lesion_pct = (100.0 * lesion_px / main_leaf_px) if main_leaf_px > 0 else 0.0
 
-    # Nếu không có bệnh nào vượt ngưỡng (lá khỏe), giữ tương thích với nhãn Healthy
-    if not active_diseases:
+    if main_leaf_px == 0:
+        pred_label = "Non_Leaf"
+        pred_label_vi = "Không phát hiện lá ngô"
+        pred_conf_pct = None
+    elif not active_diseases:
         pred_label = "Healthy"
         pred_label_vi = CLASS_VI["Healthy"]
         pred_conf_pct = max(cls_probs_dict["Healthy"], 100.0 - max(disease_stats[d]["multi_prob_pct"] for d in DISEASE_CLASSES))
@@ -499,7 +514,10 @@ def render_pipeline_overlay(res):
 
     # Banner tóm tắt phía trên: Kết luận + Xác suất tất cả các loại bệnh
     px_x = int(round(16 * f_scale))
-    if not res["active_diseases"]:
+    if res["pred_label"] == "Non_Leaf":
+        title = res["pred_label_vi"]
+        t_col = (180, 190, 205)
+    elif not res["active_diseases"]:
         title = f"Kết luận: Lá khỏe (Healthy)  |  Độ tin cậy: {res['pred_conf_pct']:.1f}%"
         t_col = (110, 245, 155)
     elif len(res["active_diseases"]) == 1:
