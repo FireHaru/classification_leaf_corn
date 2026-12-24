@@ -455,6 +455,64 @@
     text-align: center;
 }
 
+#leaf-page .leaf-gate-notice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+    box-sizing: border-box;
+    padding: clamp(18px, 2vw, 26px);
+    border: 1px solid rgba(179, 111, 21, .24);
+    border-inline-start: 5px solid #c47a16;
+    border-radius: var(--radius);
+    background: linear-gradient(115deg, rgba(255, 247, 226, .96), rgba(255, 255, 255, .86));
+    box-shadow: var(--shadow);
+    color: #49320f;
+}
+
+#leaf-page .leaf-gate-notice-icon {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: #f4dfb7;
+    color: #8c510a;
+}
+
+#leaf-page .leaf-gate-notice-icon svg {
+    width: 25px;
+    height: 25px;
+}
+
+#leaf-page .leaf-gate-notice-label {
+    margin: 0 0 4px;
+    color: #87530f;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .08em;
+}
+
+#leaf-page .leaf-gate-notice h2 {
+    margin: 0 0 6px;
+    color: #49320f;
+    font-size: clamp(20px, 1.7vw, 27px);
+    font-weight: 800;
+    line-height: 1.25;
+}
+
+#leaf-page .leaf-gate-notice-copy,
+#leaf-page .leaf-gate-notice-guidance {
+    margin: 0;
+    color: #57482e;
+    font-size: 15px;
+    line-height: 1.5;
+}
+
+#leaf-page .leaf-gate-notice-guidance {
+    margin-top: 8px;
+}
+
 #leaf-page .st-key-highlight_view [data-testid="stImageContainer"] {
     position: relative;
 }

@@ -10,7 +10,7 @@ from zipfile import ZipFile
 import streamlit as st
 
 from images import decode_upload
-from inference import AnalysisInput, DISPLAY_NAMES, analyze
+from inference import AnalysisInput, DISPLAY_NAMES, NoLeafDetectedError, analyze
 from result_views import DISEASE_COLORS, ResultView, prepare_result
 
 ICONS = {
@@ -66,6 +66,7 @@ class BatchImage:
     data: bytes
     result: ResultView | None = None
     issue: str = ""
+    issue_status: str = ""
 
 
 for key, default in {"batch": [], "upload_issues": [], "busy": False, "upload_epoch": 0,
@@ -110,6 +111,7 @@ def start_analysis():
     for item in st.session_state.batch:
         item.result = None
         item.issue = ""
+        item.issue_status = ""
     st.session_state.download_archives.clear()
     st.session_state.busy = True
 
@@ -123,6 +125,9 @@ def analyze_batch(batch):
         try:
             image = decode_upload(item.data, item.name)
             item.result = prepare_result(image, analyze(AnalysisInput(image, item.name)))
+        except NoLeafDetectedError as exc:
+            item.issue = str(exc)
+            item.issue_status = exc.status
         except ValueError as exc:
             item.issue = str(exc)
         except Exception:
@@ -287,9 +292,51 @@ def render_comparison(item):
             st.image(result.output_png, width="stretch", output_format="PNG", alt="Ảnh đã tô vùng tổn thương")
         else:
             message = "Chờ kết quả phân tích"
-            if item.issue or result is not None:
+            if item.issue_status == "not_corn":
+                message = "Ảnh không phải lá ngô · Không tạo ảnh phân đoạn"
+            elif item.issue_status:
+                message = "Chưa xác định được vùng lá · Không tạo ảnh phân đoạn"
+            elif item.issue or result is not None:
                 message = "Chưa có ảnh phân đoạn"
             st.html(f'<p class="comparison-placeholder">{message}</p>')
+
+
+def render_gate_notice(status):
+    notices = {
+        "not_corn": (
+            "Ảnh này không phải lá ngô",
+            "Ứng dụng chưa phân tích bệnh vì ảnh được xác định không phải lá ngô.",
+            "Chọn ảnh có lá ngô rõ nét, đủ sáng và chiếm phần lớn khung hình.",
+        ),
+        "unsure": (
+            "Chưa thể xác nhận đây là lá ngô",
+            "Ảnh chưa đủ rõ để ứng dụng kết luận và phân tích bệnh.",
+            "Chụp lại gần hơn, đủ sáng và lấy nét rõ vào lá ngô.",
+        ),
+        "no_leaf": (
+            "Chưa xác định được lá ngô trong ảnh",
+            "Ứng dụng chưa tìm thấy vùng lá đủ rõ để bắt đầu phân tích.",
+            "Chọn ảnh chụp lá ngô rõ nét, không bị che khuất.",
+        ),
+    }
+    title, description, guidance = notices[status]
+    st.html(f'''
+        <section class="leaf-gate-notice" role="status" aria-live="polite">
+            <div class="leaf-gate-notice-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="9"/>
+                    <path d="M12 7.5v5M12 16.5h.01"/>
+                </svg>
+            </div>
+            <div>
+                <p class="leaf-gate-notice-label">KẾT QUẢ KIỂM TRA ẢNH</p>
+                <h2>{escape(title)}</h2>
+                <p class="leaf-gate-notice-copy">{escape(description)}</p>
+                <p class="leaf-gate-notice-guidance"><strong>Gợi ý:</strong> {escape(guidance)}</p>
+            </div>
+        </section>
+    ''')
 
 
 def render_upload(busy=False):
@@ -396,12 +443,16 @@ def analysis_page():
 
             render_downloads(batch, index)
             if item.issue:
-                st.error(item.issue)
+                if not item.issue_status:
+                    st.error(item.issue)
             elif item.result is not None:
                 render_result(item.result)
             else:
                 st.info("Bấm Phân tích ảnh để xem kết quả." if len(batch) == 1
                         else "Phân tích tất cả ảnh đã chọn, rồi chọn từng ảnh để xem kết quả.")
+
+        if item.issue_status:
+            render_gate_notice(item.issue_status)
 
 
 analysis_page()

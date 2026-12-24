@@ -41,8 +41,9 @@ class ResultViewsTests(unittest.TestCase):
         for status in ("not_corn", "unsure", "no_leaf"):
             with self.subTest(status=status), patch("inference.requests.post") as post:
                 post.return_value.json.return_value = {"status": status}
-                with self.assertRaisesRegex(NoLeafDetectedError, NO_RESULT_MESSAGES[status]):
+                with self.assertRaisesRegex(NoLeafDetectedError, NO_RESULT_MESSAGES[status]) as caught:
                     analyze(AnalysisInput(Image.new("RGB", (3, 2)), "upload.png"))
+                self.assertEqual(caught.exception.status, status)
 
     def test_missing_probabilities_are_not_invented(self):
         self.assertIsNone(validate_probabilities(None, "Healthy", .8))

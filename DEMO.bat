@@ -24,6 +24,7 @@ if errorlevel 1 goto busy_ports
 set "CORN_PREDICTION_URL=http://127.0.0.1:8000/predict"
 set "NO_PROXY=127.0.0.1,localhost"
 set "STREAMLIT_BROWSER_GATHER_USAGE_STATS=false"
+set "PYTHONUTF8=1"
 
 echo [1/3] Starting API and loading local checkpoints...
 start "Corn Leaf API - keep open" /D "%API_DIR%" "%PYTHON%" -m uvicorn api:app --host 127.0.0.1 --port 8000

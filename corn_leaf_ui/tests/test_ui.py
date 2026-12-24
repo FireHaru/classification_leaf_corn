@@ -179,9 +179,15 @@ class AppFlowTests(unittest.TestCase):
         self.assertIsNone(item.result)
         self.assertEqual(item.name, "own.png")
         self.assertEqual(len(at.get("download_button")), 0)
-        with patch("inference.analyze", side_effect=NoLeafDetectedError("Chưa xác định được vùng lá.")):
+        with patch("inference.analyze", side_effect=NoLeafDetectedError(
+            "Ảnh này không phải lá ngô.", status="not_corn"
+        )):
             at.button(key="analyze").click().run()
-        self.assertIn("Chưa xác định được vùng lá", at.error[0].value)
+        notice = next(item.proto.body for item in at.get("html") if 'class="leaf-gate-notice"' in item.proto.body)
+        self.assertIn("Ảnh này không phải lá ngô", notice)
+        self.assertIn("chưa phân tích bệnh", notice)
+        self.assertEqual(at.session_state["batch"][0].issue_status, "not_corn")
+        self.assertEqual(len(at.error), 0)
         self.assertEqual(len(at.metric), 0)
 
     def test_corrupt_upload_clears_previous_image_and_results(self):
@@ -294,7 +300,9 @@ class AppFlowTests(unittest.TestCase):
             at.button(key="next_image").click().run()
             self.assertEqual(at.selectbox[0].value, 1)
             self.assertEqual(len(at.metric), 0)
-            self.assertIn("Chưa xác định được vùng lá", at.error[-1].value)
+            notice = next(item.proto.body for item in at.get("html") if 'class="leaf-gate-notice"' in item.proto.body)
+            self.assertIn("Chưa xác định được lá ngô trong ảnh", notice)
+            self.assertFalse(any("Chưa xác định được vùng lá" in error.value for error in at.error))
             buttons = {call.args[0]: call for call in download.call_args_list}
             self.assertNotIn("Tải ảnh hiện tại (PNG)", buttons)
             self.assertEqual(at.multiselect[0].options, ["1. leaf.png", "3. leaf.jpg"])

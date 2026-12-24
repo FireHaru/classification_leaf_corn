@@ -30,6 +30,12 @@ NO_RESULT_MESSAGES = {
 class NoLeafDetectedError(ValueError):
     """The image was not confirmed as a corn leaf or has no main leaf."""
 
+    def __init__(self, message, status="no_leaf"):
+        if status not in NO_RESULT_MESSAGES:
+            raise ValueError("Trạng thái ảnh không hợp lệ.")
+        super().__init__(message)
+        self.status = status
+
 
 @dataclass
 class AnalysisInput:
@@ -72,7 +78,8 @@ def analyze(source: AnalysisInput) -> AnalysisResult:
     response.raise_for_status()
     payload = response.json()
     if payload["status"] in NO_RESULT_MESSAGES:
-        raise NoLeafDetectedError(NO_RESULT_MESSAGES[payload["status"]])
+        status = payload["status"]
+        raise NoLeafDetectedError(NO_RESULT_MESSAGES[status], status)
 
     diseases = []
     for label in payload.get("active_diseases", []):
