@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from inference import AnalysisInput, CLASS_NAMES, NoLeafDetectedError, analyze
+from inference import AnalysisInput, CLASS_NAMES, NO_RESULT_MESSAGES, NoLeafDetectedError, analyze
 from images import HEALTHY_COLOR, DISEASE_COLOR, make_overlay
 from result_views import BACKGROUND_COLOR, mask_image, pixel_statistics, validate_probabilities
 
@@ -38,10 +38,11 @@ class ResultViewsTests(unittest.TestCase):
             self.assertEqual(sent_image.size, source.image.size)
 
     def test_api_no_leaf_is_not_a_prediction(self):
-        with patch("inference.requests.post") as post:
-            post.return_value.json.return_value = {"status": "no_leaf"}
-            with self.assertRaises(NoLeafDetectedError):
-                analyze(AnalysisInput(Image.new("RGB", (3, 2)), "upload.png"))
+        for status in ("not_corn", "unsure", "no_leaf"):
+            with self.subTest(status=status), patch("inference.requests.post") as post:
+                post.return_value.json.return_value = {"status": status}
+                with self.assertRaisesRegex(NoLeafDetectedError, NO_RESULT_MESSAGES[status]):
+                    analyze(AnalysisInput(Image.new("RGB", (3, 2)), "upload.png"))
 
     def test_missing_probabilities_are_not_invented(self):
         self.assertIsNone(validate_probabilities(None, "Healthy", .8))

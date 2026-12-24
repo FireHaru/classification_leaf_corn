@@ -16,3 +16,6 @@ outputs/checkpoints/step23_multidisease_resnet34_unet.pt
 # OS
 Thumbs.db
 .DS_Store
+
+# Dữ liệu Bước 0
+data_gate/

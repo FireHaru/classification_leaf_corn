@@ -13,14 +13,14 @@ Nếu máy đã được chuẩn bị ở mục 3, không cần mở VS Code ho�
 
 Giữ hai cửa sổ **Corn Leaf API** và **Corn Leaf UI** mở trong khi sử dụng. Có thể thu nhỏ chúng.
 
-Ứng dụng chạy offline sau khi đã cài đủ thư viện và có hai checkpoint mô hình trên máy. Không cần huấn luyện lại mô hình.
+Ứng dụng chạy offline sau khi đã cài đủ thư viện và có ba checkpoint mô hình trên máy. Không cần huấn luyện lại mô hình.
 
 ## 2. Sử dụng ứng dụng
 
 1. Chọn hoặc kéo thả một hay nhiều ảnh JPG, JPEG hoặc PNG. Mỗi ảnh tối đa 10 MB và 16 triệu pixel.
 2. Bấm nút **Phân tích** để xử lý tất cả ảnh đã chọn. Dùng nút **Trước**, **Sau**, phím **← / →** hoặc ô **Ảnh đang xem** để chuyển giữa các ảnh. Bảng kết quả hiển thị điểm dự đoán và phần trăm diện tích của từng bệnh trên vùng lá đã xác định.
 3. Bấm vào ảnh phân đoạn hoặc nút **Phóng to** để xem rõ vùng tổn thương. Dùng **Tải ảnh hiện tại (PNG)** để lưu ảnh đang xem ở kích thước gốc. Mở **Tải nhiều ảnh (ZIP)** để tải tất cả ảnh phân đoạn hoặc chỉ tải những ảnh đã chọn. Màu cạnh tên bệnh khớp với vùng tô trên ảnh.
-4. Bấm **Đổi bộ ảnh** để thay các ảnh đang xem, hoặc **Xóa tất cả** để quay lại màn hình chọn ảnh. Nếu không tìm thấy vùng lá, thử ảnh rõ nét hơn.
+4. Bấm **Đổi bộ ảnh** để thay các ảnh đang xem, hoặc **Xóa tất cả** để quay lại màn hình chọn ảnh. Nếu ứng dụng báo ảnh không phải lá ngô, chưa chắc là lá ngô hoặc không tìm thấy vùng lá, thử ảnh lá ngô rõ nét hơn.
 
 Khi kết thúc, nhấn `Ctrl+C` trong từng cửa sổ server để dừng ứng dụng.
 
@@ -35,7 +35,7 @@ Kết nối các thiết bị vào cùng mạng Wi-Fi hoặc LAN đáng tin cậ
 Chỉ thực hiện một lần trên mỗi máy Windows, hoặc khi cần cập nhật thư viện. Cần Internet để tải mã nguồn và cài thư viện lần đầu.
 
 - Cài Python 3.12.
-- Tải phiên bản repository đã có cả Backend, Frontend và `DEMO.bat`. Kiểm tra hai file checkpoint trong `outputs/checkpoints/` của Backend: `step1_classifier_effnet_b0.pt` và `step23_multidisease_resnet34_unet_512.pt`.
+- Tải phiên bản repository đã có cả Backend, Frontend và `DEMO.bat`. Kiểm tra ba file checkpoint trong `outputs/checkpoints/` của Backend: `step0_corn_gate_effnet_b0_v2.pt`, `step1_classifier_effnet_b0.pt` và `step23_multidisease_resnet34_unet_512.pt`.
 - Mở thư mục gốc `classification_leaf_corn` trong File Explorer. Nhập `powershell` vào thanh địa chỉ rồi nhấn Enter. Chạy lần lượt hai dòng sau:
 
 ```powershell
@@ -59,7 +59,7 @@ Nếu có lỗi, kiểm tra cửa sổ server:
 | `Missing .venv` | Thực hiện mục 3. |
 | `Missing corn_leaf_ui` | Đặt `DEMO.bat` tại thư mục gốc repository. |
 | `Backend not found` | Kiểm tra Backend đã được tích hợp hoặc có worktree API đúng tên. |
-| `Missing local model checkpoints` | Kiểm tra hai file checkpoint ở mục 3. |
+| `Missing local model checkpoints` | Kiểm tra ba file checkpoint ở mục 3. |
 | `Port 8000 or 8501 may already be in use` | Dừng API và Streamlit đang chạy rồi mở lại `DEMO.bat`. |
 | `A service did not become ready` | Xem lỗi trong cửa sổ server, dừng server đã chạy trước khi thử lại. |
 | PyTorch báo `WinError 126` kèm thiếu Visual C++ Redistributable | Cài [Microsoft Visual C++ Redistributable x64](https://aka.ms/vc14/vc_redist.x64.exe) rồi thử lại. |

@@ -6,7 +6,7 @@ import scipy.ndimage as ndi
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from torchvision import models, transforms
 from torchvision.transforms import functional as TF
 
@@ -304,14 +304,69 @@ def _extract_disease_zones(mask_bool, disease_prob_hw, main_leaf_px, h, w):
     return kept_zones
 
 
+# --- BƯỚC 0: Xác nhận ảnh là lá ngô, chạy trước Bước 1 ---
+if "gate_model" not in globals():
+    gate_ckpt = torch.load(CKPT_DIR / "step0_corn_gate_effnet_b0_v2.pt", map_location=DEVICE, weights_only=True)
+    gate_model = models.efficientnet_b0(weights=None)
+    gate_model.classifier[1] = nn.Linear(gate_model.classifier[1].in_features, 1)
+    gate_model.load_state_dict(gate_ckpt["model"])
+    gate_model.to(DEVICE).eval()
+
+GATE_VI = {
+    "corn": "Lá ngô",
+    "unsure": "Không chắc là lá ngô, hãy chụp lại",
+    "not_corn": "Không phải lá ngô",
+}
+
+
+def check_corn_leaf(img):
+    """Trả về trạng thái ("corn", "unsure", "not_corn") và xác suất ảnh là lá ngô."""
+    # Hai lần resize giống hệt lúc train (train_gate.py)
+    for size in (gate_ckpt["cache_size"], gate_ckpt["input_size"]):
+        img = img.resize((size, size), Image.Resampling.BILINEAR)
+    x = TF.normalize(TF.to_tensor(img), IMAGENET_MEAN, IMAGENET_STD).unsqueeze(0).to(DEVICE)
+    with torch.no_grad():
+        prob = torch.sigmoid(gate_model(x)).item()
+    if prob >= gate_ckpt["accept"]:
+        return "corn", prob
+    return ("not_corn" if prob < gate_ckpt["reject"] else "unsure"), prob
+
+
 def predict_corn_leaf(image_path, use_tta=True):
     cls_model.eval()
     seg_model.eval()
 
     with Image.open(image_path) as im:
         orig_img = im.convert("RGB")
+        gate_state, gate_prob = check_corn_leaf(ImageOps.exif_transpose(im).convert("RGB"))
     orig_w, orig_h = orig_img.size
     rgb_np = np.asarray(orig_img, dtype=np.uint8)
+
+    # --- BƯỚC 0: Không phải hoặc không chắc là lá ngô thì dừng, không phân loại bệnh, không tô mask ---
+    if gate_state != "corn":
+        empty = np.zeros((orig_h, orig_w), dtype=bool)
+        return {
+            "image_path": str(image_path),
+            "orig_rgb": rgb_np,
+            "gate_state": gate_state,
+            "gate_prob_pct": gate_prob * 100.0,
+            "pred_label": "Unsure" if gate_state == "unsure" else "Non_Corn",
+            "pred_label_vi": GATE_VI[gate_state],
+            "pred_conf_pct": None,
+            "active_diseases": [],
+            "cls_probs": None,
+            "disease_stats": {},
+            "disease_masks": {},
+            "disease_zones": {},
+            "raw_leaf_mask": empty,
+            "main_leaf_mask": empty,
+            "lesion_mask": empty,
+            "lesion_pct": 0.0,
+            "num_main_leaves": 0,
+            "per_leaf_stats": [],
+            "kept_leaves": [],
+            "rejected_regions": [],
+        }
 
     # --- BƯỚC 1: Phân loại tổng thể 4 nhóm ---
     cls_tf = transforms.Compose([
@@ -427,6 +482,8 @@ def predict_corn_leaf(image_path, use_tta=True):
     return {
         "image_path": str(image_path),
         "orig_rgb": rgb_np,
+        "gate_state": gate_state,
+        "gate_prob_pct": gate_prob * 100.0,
         "pred_label": pred_label,
         "pred_label_vi": pred_label_vi,
         "pred_conf_pct": pred_conf_pct,
@@ -447,6 +504,17 @@ def predict_corn_leaf(image_path, use_tta=True):
 
 
 def render_pipeline_overlay(res):
+    if res["gate_state"] != "corn":
+        img = Image.fromarray(res["orig_rgb"])
+        if img.width < 900:
+            img = img.resize((900, round(img.height * 900 / img.width)), Image.Resampling.BILINEAR)
+        scale = img.width / 900
+        canvas = Image.new("RGB", (img.width, img.height + round(50 * scale)), (18, 22, 28))
+        canvas.paste(img, (0, round(50 * scale)))
+        text = f"Bước 0: {res['pred_label_vi']}  |  Xác suất là lá ngô: {res['gate_prob_pct']:.1f}%"
+        ImageDraw.Draw(canvas).text((16 * scale, 12 * scale), text, fill=(255, 220, 110), font=load_vn_font(round(20 * scale)))
+        return canvas
+
     rgb = res["orig_rgb"].astype(np.float32).copy()
     h, w = rgb.shape[:2]
     leaf_m = res["main_leaf_mask"]
