@@ -13,6 +13,7 @@ if not exist "%PYTHON%" goto missing_python
 if not exist "%UI_DIR%\app.py" goto missing_ui
 if not exist "%API_DIR%\api.py" goto missing_api
 if not exist "%API_DIR%\inference.py" goto missing_api
+if not exist "%API_DIR%\outputs\checkpoints\step0_corn_gate_effnet_b0_v2.pt" goto missing_models
 if not exist "%API_DIR%\outputs\checkpoints\step1_classifier_effnet_b0.pt" goto missing_models
 if not exist "%API_DIR%\outputs\checkpoints\step23_multidisease_resnet34_unet_512.pt" goto missing_models
 
@@ -61,7 +62,7 @@ goto fail
 echo ERROR: Backend not found in the repository or sibling classification_leaf_corn_api worktree.
 goto fail
 :missing_models
-echo ERROR: Missing local model checkpoints. Prepare both .pt files before the demo.
+echo ERROR: Missing local model checkpoints. Prepare all three .pt files before the demo.
 goto fail
 :busy_ports
 echo ERROR: Port 8000 or 8501 may already be in use, or the port check failed.

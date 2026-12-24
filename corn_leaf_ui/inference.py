@@ -19,8 +19,16 @@ DISPLAY_NAMES = {
 }
 
 
+NO_RESULT_MESSAGES = {
+    "not_corn": "Ảnh này không phải lá ngô nên ứng dụng không phân tích bệnh. Hãy chọn ảnh lá ngô.",
+    "unsure": "Chưa chắc đây là lá ngô nên ứng dụng không kết luận bệnh. "
+              "Hãy chụp lại gần hơn, rõ nét và đủ sáng.",
+    "no_leaf": "Chưa xác định được lá ngô trong ảnh. Hãy chọn ảnh chụp lá ngô rõ nét.",
+}
+
+
 class NoLeafDetectedError(ValueError):
-    """The model found no main leaf in the uploaded image."""
+    """The image was not confirmed as a corn leaf or has no main leaf."""
 
 
 @dataclass
@@ -63,8 +71,8 @@ def analyze(source: AnalysisInput) -> AnalysisResult:
 
     response.raise_for_status()
     payload = response.json()
-    if payload["status"] == "no_leaf":
-        raise NoLeafDetectedError("Chưa xác định được lá ngô trong ảnh. Hãy chọn ảnh chụp lá ngô rõ nét.")
+    if payload["status"] in NO_RESULT_MESSAGES:
+        raise NoLeafDetectedError(NO_RESULT_MESSAGES[payload["status"]])
 
     diseases = []
     for label in payload.get("active_diseases", []):

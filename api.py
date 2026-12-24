@@ -23,6 +23,8 @@ def predict(image: UploadFile):
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError) as exc:
         raise HTTPException(400, "Không đọc được ảnh tải lên.") from exc
 
+    if result["gate_state"] != "corn":
+        return {"status": result["gate_state"]}
     if result["num_main_leaves"] == 0:
         return {"status": "no_leaf"}
 
