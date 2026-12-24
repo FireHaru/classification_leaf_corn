@@ -95,6 +95,7 @@ Báo cáo đầy đủ: [step0_report_v2.md](outputs/eval/step0_report_v2.md).
 1. **Chưa có tập kiểm thử đa bệnh gán nhãn tay độc lập**: Bộ dữ liệu gốc chỉ gán 1 nhãn bệnh cho mỗi ảnh (`4.144/4.184` mask là nhãn giả lập v2), nên khả năng phân tách nhiều bệnh trên cùng 1 lá được học thông qua kỹ thuật trộn vùng (`CutMix` / `Leaf-Guided Lesion Mix`).
 2. **Mảnh lá phụ có độ tương phản cạnh cao dính sát mép lá chính**: Các mảnh lá khô/vàng có viền nét nằm chạm trực tiếp vào mép lá chính vẫn có thể bị giữ lại một phần nhỏ nếu không có thêm dữ liệu thực tế tương tự được gán nhãn nền trong tập train.
 3. **Bóng râm sâu hoặc điểm cháy nắng trắng sát mép ảnh**: Vùng mép lá bị lá khác đổ bóng quá tối hoặc cháy sáng trắng sát viền ảnh có thể làm xác suất thô của mô hình tụt xuống dưới ngưỡng ở vài pixel biên.
+4. **Ảnh ngoài tập huấn luyện**: Bộ phân loại luôn chọn một trong 4 lớp, và mô hình phân đoạn cũng có thể cùng nhầm một ảnh; điểm softmax không đảm bảo đúng. Ảnh có diện tích lá chính dưới `3.5%` khung hình được trả về là `Non_Leaf`, nhưng đây chỉ là ngưỡng từ mask phân đoạn, không phải bộ phát hiện mọi ảnh ngoài miền. Để sửa nhầm lẫn giữa `Common_Rust` và `Gray_Leaf_Spot`, cần bổ sung ảnh tương tự đã xác minh nhãn rồi huấn luyện/đánh giá lại; không nên ép đổi nhãn bằng một quy tắc xác suất.
 
 ---
 
